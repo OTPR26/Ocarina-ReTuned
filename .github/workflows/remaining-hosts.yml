@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: ios
-        options: [ios, tvos, windows-arm64, switch]
+        options: [ios, tvos, windows-arm64, switch, game-patch]
       randomizer:
         description: Include Randomizer in the Windows ARM64 candidate
         type: boolean
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-and-windows:
-    if: github.repository == 'OTPR26/Ocarina-ReTuned' && inputs.platform != 'switch'
+    if: github.repository == 'OTPR26/Ocarina-ReTuned' && inputs.platform != 'switch' && inputs.platform != 'game-patch'
     runs-on: xcode-27
     timeout-minutes: 90
     env:
@@ -164,3 +164,49 @@ jobs:
         with:
           path: .compiler-cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  game-patch:
+    if: github.repository == 'OTPR26/Ocarina-ReTuned' && inputs.platform == 'game-patch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: devkitpro/devkitarm@sha256:15b79ce75822c289538d8153da5fa7aafe5e6adc32ad8a575a197beca0f0761b
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: OTPR26/OOT3DHud
+          ref: cca2979884d5f67afeb61304ec7191bae2b83051
+          path: guest
+          persist-credentials: false
+      - name: Build only the ReFramed patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends patch python3 rsync
+          patch --batch --forward -d guest -p1 -i "$GITHUB_WORKSPACE/tools/reframed/guest/native-overlay.patch"
+          python3 tools/reframed/apply_cutscene_input.py guest
+          for target in desktop android; do
+            controls=0
+            if [ "$target" = android ]; then controls=1; fi
+            output="$GITHUB_WORKSPACE/artifacts/$target"
+            REGION=EUR CITRA=1 HUD_SCALE=100 CONTROLLER_OPTIONS="$controls" \
+              EUR_SINGLE_SCREEN_PROBE=1 UNIFIED_MENU_PROTOTYPE=1 AB_SWAP=0 \
+              OUTPUT_DIR="$output" sh guest/tools/build.sh
+            "$DEVKITARM/bin/arm-none-eabi-objcopy" --strip-debug "$output/oot3d-modern-hud.elf" "$output/hud.elf"
+            mv "$output/code.ips" "$output/hud.ips"
+            "$DEVKITARM/bin/arm-none-eabi-readelf" -sW "$output/hud.elf" | grep 'InputRemap'
+          done
+          (cd artifacts && sha256sum */hud.elf */hud.ips > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Ocarina-ReTuned-Game-Patch-${{ github.sha }}
+          path: |
+            artifacts/*/hud.elf
+            artifacts/*/hud.ips
+            artifacts/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 3

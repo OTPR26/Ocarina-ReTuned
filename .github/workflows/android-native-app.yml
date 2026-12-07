@@ -8,6 +8,9 @@ on:
       host_revision:
         description: Exact neutral host revision
         required: true
+      guest_run:
+        description: Successful game-patch run ID at the candidate revision
+        required: true
 permissions:
   contents: read
   actions: read
@@ -37,15 +40,31 @@ jobs:
           HOST_RUN: ${{ inputs.host_run }}
           HOST_REVISION: ${{ inputs.host_revision }}
           CANDIDATE_REVISION: ${{ github.sha }}
+          GUEST_RUN: ${{ inputs.guest_run }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$HOST_RUN" > host-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GUEST_RUN" > guest-run.json
+          if [ "$HOST_REVISION" != "$CANDIDATE_REVISION" ]; then
+            git fetch --no-tags --depth=1 origin "$HOST_REVISION"
+            git diff --name-only "$HOST_REVISION" "$CANDIDATE_REVISION" > host-changes.txt
+          else
+            touch host-changes.txt
+          fi
           python - <<'PY'
           import json, os
           r = json.load(open('host-run.json'))
           assert r['repository']['full_name'] == os.environ['GITHUB_REPOSITORY']
-          assert r['head_sha'] == os.environ['HOST_REVISION'] == os.environ['CANDIDATE_REVISION']
+          assert r['head_sha'] == os.environ['HOST_REVISION']
           assert r['conclusion'] == 'success'
           assert r['path'] == '.github/workflows/android-native-host.yml'
+          allowed = {'.github/workflows/android-native-app.yml', '.github/workflows/remaining-hosts.yml',
+                     'tools/ci/stage_android_preparation.py', 'tools/reframed/guest/native-overlay.patch'}
+          assert set(open('host-changes.txt').read().splitlines()) <= allowed
+          g = json.load(open('guest-run.json'))
+          assert g['repository']['full_name'] == os.environ['GITHUB_REPOSITORY']
+          assert g['head_sha'] == os.environ['CANDIDATE_REVISION']
+          assert g['conclusion'] == 'success'
+          assert g['path'] == '.github/workflows/remaining-hosts.yml'
           PY
       - uses: actions/download-artifact@v4
         with:
@@ -53,6 +72,12 @@ jobs:
           run-id: ${{ inputs.host_run }}
           name: Ocarina-ReTuned-Native-Android-arm64-${{ inputs.host_revision }}
           path: host
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.guest_run }}
+          name: Ocarina-ReTuned-Game-Patch-${{ github.sha }}
+          path: guest-patch
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -70,7 +95,8 @@ jobs:
             https://files.pythonhosted.org/packages/d5/b0/1f126035a4cbc6f488b97e4bd57a46a28b6ba29ca8b938cbda840601a18a/capstone-5.0.6.tar.gz \
             -o capstone.tar.gz
           python tools/native/prepare_android_app.py engine
-          python tools/ci/stage_android_preparation.py --engine engine --base-apk base.apk --capstone capstone.tar.gz
+          (cd guest-patch && sha256sum -c SHA256SUMS)
+          python tools/ci/stage_android_preparation.py --engine engine --base-apk base.apk --capstone capstone.tar.gz --guest-patch guest-patch/android
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

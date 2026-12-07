@@ -28,7 +28,7 @@ def require_checksum(path, expected):
             raise ValueError(f'Unexpected source checksum for {path.name}')
 
 
-def stage_kit(engine, base_apk, capstone, *, project=PROJECT):
+def stage_kit(engine, base_apk, capstone, guest_patch, *, project=PROJECT):
     require_checksum(base_apk, BASE_SHA256)
     require_checksum(capstone, SOURCE_SHA256)
     app = engine / 'ports/android/app/src/main'
@@ -70,6 +70,13 @@ def stage_kit(engine, base_apk, capstone, *, project=PROJECT):
                         if not path.is_file() or path.is_symlink():
                             raise ValueError(f'Shipped preparation source is missing: {relative.name}')
                         new.write(path, name)
+                    elif name in {'hud.elf', 'hud.ips'}:
+                        patch = guest_patch / name
+                        magic = b'\x7fELF' if name.endswith('.elf') else b'PATCH'
+                        with patch.open('rb') as source:
+                            if source.read(len(magic)) != magic:
+                                raise ValueError('Invalid ReFramed patch component')
+                        new.write(patch, name)
                     elif name in ROOT_FILES or name.startswith(('sdk/', 'randomizer/')):
                         with base.open(entry) as source, new.open(copy(entry), 'w') as dest:
                             shutil.copyfileobj(source, dest)
@@ -103,7 +110,7 @@ def stage_kit(engine, base_apk, capstone, *, project=PROJECT):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('engine', 'base-apk', 'capstone'):
+    for name in ('engine', 'base-apk', 'capstone', 'guest-patch'):
         parser.add_argument('--' + name, type=Path, required=True)
     args = parser.parse_args()
-    stage_kit(args.engine, args.base_apk, args.capstone)
+    stage_kit(args.engine, args.base_apk, args.capstone, args.guest_patch)
