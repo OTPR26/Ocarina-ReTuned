@@ -72,6 +72,15 @@ Identity Validate(const PreparedRun& prepared, bool development) {
     return id;
 }
 }
+std::filesystem::path RunArtifactDirectory(const std::filesystem::path& artifacts,
+                                            const std::string& runtimeHash, const std::string& seedHash) {
+#if defined(_WIN32)
+    // Keep the derived cache within the Windows path limit for portable installs.
+    return artifacts / Hash(runtimeHash + seedHash);
+#else
+    return artifacts / runtimeHash / seedHash;
+#endif
+}
 PreparedRun ResolveRunRuntime(const std::filesystem::path& manifest,
                              const std::vector<std::filesystem::path>& modules,
                              const std::string& runtimeHash,const std::string& seedHash,
@@ -98,7 +107,7 @@ PreparedRun BindSeedToRuntime(const PreparedRun& installed, const std::string& s
     if(seed.size()>8*1024*1024)throw std::runtime_error("Randomizer seed is too large");
     PlanSeedActivation(nlohmann::json::parse(seed),proof.at("seed_layout"));
     const auto hash=Hash(seed);
-    const auto destination=artifacts/identity.runtime/hash;
+    const auto destination=RunArtifactDirectory(artifacts,identity.runtime,hash);
     PreparedRun result{destination/"process-manifest.json",std::filesystem::absolute(installed.module)};
     if(std::filesystem::exists(destination)) {
         const auto cached=Validate(result,development);

@@ -172,7 +172,8 @@ def _prepare(config, seed_path, android_setup=None, toolkit_identity=None, *, en
             raise
     try:
         # Failed builds remain inspectable. A retry never consumes partial output.
-        work = root / ('build-' + uuid.uuid4().hex)
+        build_directory = config.get('build_directory')
+        work = Path(build_directory) if build_directory else root / ('build-' + uuid.uuid4().hex)
         work.mkdir()
         engine = Path(config['engine'])
         a32 = engine / 'tools/oot3d/native_a32_runtime'
@@ -185,8 +186,11 @@ def _prepare(config, seed_path, android_setup=None, toolkit_identity=None, *, en
             with preparation_log(work / 'build.log', android_setup) as log:
                 if android_setup is None:
                     print(stage, flush=True)
-                    subprocess.run([str(arg) for arg in args], stdout=log, stderr=subprocess.STDOUT,
-                                   check=True, cwd=PROJECT, env=env)
+                    try:
+                        subprocess.run([str(arg) for arg in args], stdout=log, stderr=subprocess.STDOUT,
+                                       check=True, cwd=PROJECT, env=env)
+                    except OSError as error:
+                        raise ValueError(f'{stage} could not start: {error}') from error
                 elif Path(args[1]).name == 'compose_image.py':
                     android_setup.checkpoint('patching', 'Composing the randomizer game image…')
                     with redirect_stdout(log), redirect_stderr(log):

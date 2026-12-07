@@ -134,8 +134,12 @@ int main() {
         cancelled.Cancel(); release.set_value(); Check(!Finish(cancelled));
         Check(cancelled.Slots()[1].status == RunStatus::Empty);
         Check(cancelled.Status().find("cancelled") != std::string::npos);
-        std::ifstream normal(root / "save00.bin"); std::string text;
-        std::getline(normal, text); Check(text == "normal save");
+        {
+            std::ifstream normal(root / "save00.bin");
+            std::string text;
+            std::getline(normal, text);
+            Check(text == "normal save");
+        }
         // Two data-only seeds can share a compiled module; seed and layout
         // identities remain independent, and both are checked on Continue.
         auto sharedBind = [&](const std::string& text) {
@@ -198,5 +202,10 @@ int main() {
         Check(!menu.Available() && !menu.Import && !menu.Export);
         fs::remove_all(root);
         std::cerr << "Launch identity, module corruption, cancellation, and save isolation passed.\n";
-    } catch (...) { fs::remove_all(root); throw; }
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        std::error_code ignored;
+        fs::remove_all(root, ignored);
+        return 1;
+    }
 }

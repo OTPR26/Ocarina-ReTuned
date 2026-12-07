@@ -10,6 +10,8 @@ namespace RetunedRandomizer {
 struct PreparedRun {
     std::filesystem::path manifest, module;
 };
+std::filesystem::path RunArtifactDirectory(const std::filesystem::path& artifacts,
+                                           const std::string& runtimeHash, const std::string& seedHash);
 // Reuse an installed seed-independent module. This adapter needs no Python,
 // compiler, or subprocess and can be used by each platform's startup host.
 PreparedRun BindSeedToRuntime(const PreparedRun& installed, const std::string& seed,

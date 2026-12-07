@@ -41,7 +41,7 @@ public:
               auto modules=retainedModules;
               if(!installed.module.empty())modules.insert(modules.begin(),installed.module);
               try {
-                  return ResolveRunRuntime(artifacts/run.runtimeHash/run.seedHash/"process-manifest.json",
+                  return ResolveRunRuntime(RunArtifactDirectory(artifacts,run.runtimeHash,run.seedHash)/"process-manifest.json",
                                            modules,run.runtimeHash,run.seedHash,development);
               } catch(const std::exception&) {
                   if(restoreInstalled && !installed.module.empty())

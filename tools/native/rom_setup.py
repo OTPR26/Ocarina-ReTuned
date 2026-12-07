@@ -639,13 +639,14 @@ class RomSetup:
                     result = build_title(rom, kit, self, target, build_root, target_options,
                                          input_cache=self.input_cache if rom is None else None,
                                          region=input_region)
-                except subprocess.CalledProcessError:
+                except (OSError, ValueError, subprocess.CalledProcessError):
                     if sys.platform == 'win32':
-                        for build_log in build_root.glob('artifacts/*/*/build-*/build.log'):
+                        build_log = build_root / 'build/build.log'
+                        if build_log.is_file():
                             self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
                     raise
                 if sys.platform == 'win32':
-                    self.verify_title(Path(result['module']))
+                    self.run([self.host, '--verify-title-plugin', result['module']])
                 retained = stage_runtime(result['manifest'], result['module'], store)
             active = work / 'randomizer-active.json'
             write_json(active, {'runtime': Path(retained['manifest']).parent.name})
