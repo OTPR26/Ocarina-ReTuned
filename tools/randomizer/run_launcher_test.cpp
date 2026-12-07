@@ -155,6 +155,13 @@ int main() {
                 {"code_sha256",Hash(code)},{"module_sha256",Hash(module)}}.dump());
         };
         sharedBind(seed);
+        auto portable = Json::parse(std::ifstream(prepared.manifest));
+        // A retained manifest can have a long raw reference to a short file path.
+        std::string rawCodePath;
+        for (int i = 0; i < 130; ++i) rawCodePath += "./";
+        portable["source"]["code_bin_path"] = rawCodePath + "code.bin";
+        Write(prepared.manifest, portable.dump());
+        Check(ResolveRunRuntime(prepared.manifest, {prepared.module}, Hash(code), Hash(seed), true).module == prepared.module);
         Check(launcher.Continue(0));Check(Finish(launcher).has_value());
         Write(artifacts/"seed.json",other);
         Check(launcher.Continue(0));Check(!Finish(launcher));

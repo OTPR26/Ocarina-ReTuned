@@ -40,7 +40,7 @@ Identity Validate(const PreparedRun& prepared, bool development) {
         throw std::runtime_error("Unsupported randomizer runtime identity or save ABI");
     auto code = std::filesystem::u8path(manifest.at("source").at("code_bin_path").get<std::string>());
     if (code.is_relative()) code = prepared.manifest.parent_path() / code;
-    if (Hash(Read(code, 32 * 1024 * 1024)) != id.runtime)
+    if (Hash(Read(code.lexically_normal(), 32 * 1024 * 1024)) != id.runtime)
         throw std::runtime_error("Prepared randomizer image has changed");
     // The preparation adapter must provide the module from this image's build.
     // Check its recorded digest as well as the image, rather than trusting a path.
