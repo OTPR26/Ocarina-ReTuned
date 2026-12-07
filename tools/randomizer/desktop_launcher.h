@@ -1,5 +1,8 @@
 #pragma once
 #include "desktop_documents.h"
+#if defined(_WIN32)
+#include "desktop_timing.h"
+#endif
 #include "launch_arguments.h"
 #include "native_launcher.h"
 #include "retuned_frontend_state.h"
@@ -9,11 +12,11 @@
 #include <nlohmann/json.hpp>
 
 namespace RetunedRandomizer {
-class MacLauncher {
+class DesktopLauncher {
     NativeLauncher launcher_;
     DesktopDocuments documents_;
 public:
-    MacLauncher(const std::filesystem::path& runs, const PreparedRun& installed,
+    DesktopLauncher(const std::filesystem::path& runs, const PreparedRun& installed,
                 const std::vector<std::string>& normal)
         : launcher_(runs, runs / "artifacts", installed, RetunedFrontend::RandomizerMenu,
             [] { return RetunedFrontend::StartupVisible; },
@@ -40,15 +43,22 @@ public:
     void Poll() { launcher_.Poll(); }
 };
 
-inline void TickMacLauncher() {
-    static std::unique_ptr<MacLauncher> host;
+inline void TickDesktopLauncher() {
+    static std::unique_ptr<DesktopLauncher> host;
     static bool initialized = false;
     if (!initialized) {
         initialized = true;
-        const char* profile = std::getenv("RETUNED_NORMAL_LAUNCH_PROFILE");
-        if (!profile) return;
+#if defined(_WIN32)
+        const auto* location = _wgetenv(L"RETUNED_NORMAL_LAUNCH_PROFILE");
+        constexpr auto moduleName = "title.dll";
+#else
+        const auto* location = std::getenv("RETUNED_NORMAL_LAUNCH_PROFILE");
+        constexpr auto moduleName = "title.dylib";
+#endif
+        if (!location) return;
         try {
-            const auto runs = std::filesystem::path(profile).parent_path() / "randomizer";
+            const std::filesystem::path profile(location);
+            const auto runs = profile.parent_path() / "randomizer";
             const auto store = runs / "runtime-store";
             std::ifstream current(store / "active.json");
             if (!current) return;
@@ -56,9 +66,12 @@ inline void TickMacLauncher() {
             if (id.size() != 64 || id.find_first_not_of("0123456789abcdef") != std::string::npos)
                 throw std::runtime_error("Invalid installed Randomizer runtime");
             const auto path = store / "runtimes" / id;
-            const auto normal = nlohmann::json::parse(std::ifstream(profile)).at("arguments").get<std::vector<std::string>>();
-            host = std::make_unique<MacLauncher>(runs,
-                PreparedRun{path / "process-manifest.json", path / "title.dylib"}, normal);
+            auto normal = nlohmann::json::parse(std::ifstream(profile)).at("arguments").get<std::vector<std::string>>();
+#if defined(_WIN32)
+            RetunedSetup::EnableDesktopFrameRateSettings(profile, normal);
+#endif
+            host = std::make_unique<DesktopLauncher>(runs,
+                PreparedRun{path / "process-manifest.json", path / moduleName}, normal);
         } catch (const std::exception& error) {
             std::fprintf(stderr, "Randomizer setup: %s\n", error.what());
         }

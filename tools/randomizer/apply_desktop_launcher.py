@@ -1,4 +1,4 @@
-"""Install the Mac launcher for locally prepared normal and Randomizer games."""
+"""Install the desktop launcher for locally prepared normal and Randomizer games."""
 import argparse
 from pathlib import Path
 from apply_android_session import patch
@@ -12,11 +12,16 @@ def install(engine, source):
     install_session_continue(engine)
     bootstrap = engine / 'ports/retuned-setup/first_run.cpp'
     anchor = '    preparationProfile=std::filesystem::absolute(profile);'
-    patch(bootstrap, anchor, anchor + '\n    SDL_setenv("RETUNED_NORMAL_LAUNCH_PROFILE",Text(preparationProfile).c_str(),1);')
+    patch(bootstrap, anchor, anchor + """
+#if defined(_WIN32)
+    _wputenv_s(L"RETUNED_NORMAL_LAUNCH_PROFILE", preparationProfile.c_str());
+#else
+    SDL_setenv("RETUNED_NORMAL_LAUNCH_PROFILE",Text(preparationProfile).c_str(),1);
+#endif""")
     gui = engine / 'runtime/three_ds_recomp/src/fast/Fast3dGui.cpp'
-    patch(gui, '#include <SDL_vulkan.h>', '#include <SDL_vulkan.h>\n#include "mac_launcher.h"')
+    patch(gui, '#include <SDL_vulkan.h>', '#include <SDL_vulkan.h>\n#include "desktop_launcher.h"')
     anchor = '        RetunedFrontend::DrawStartup(*this,GetAnyGuiWindowVisible());'
-    patch(gui, anchor, '        RetunedRandomizer::TickMacLauncher();\n' + anchor)
+    patch(gui, anchor, '        RetunedRandomizer::TickDesktopLauncher();\n' + anchor)
     setup = engine / BASE / 'oot3d_native_a32_window_setup.cpp'
     patch(setup, '#include <stb_image.h>', '#include <stb_image.h>\n#include "proof_profile.h"')
     for anchor, call in (
@@ -43,6 +48,9 @@ foreach(target oot3d_native_game three_ds_recomp_runtime)
   target_include_directories(${{target}} PRIVATE "{root}" "${{CMAKE_CURRENT_SOURCE_DIR}}/runtime/triaevum_module/include" "${{CMAKE_CURRENT_SOURCE_DIR}}/runtime/three_ds_recomp/include/fast/oot3d")
   target_link_libraries(${{target}} PRIVATE retuned_randomizer_frontend)
 endforeach()
+if(WIN32)
+  target_include_directories(three_ds_recomp_runtime PRIVATE "${{CMAKE_CURRENT_SOURCE_DIR}}/ports/retuned-setup")
+endif()
 ''')
 
 

@@ -1,6 +1,11 @@
 name: Portable Windows preview
 on:
   workflow_dispatch:
+    inputs:
+      randomizer:
+        description: Build the Windows x64 Randomizer candidate
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -89,6 +94,16 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/neutral_startup/check.py --engine engine --compiler "$env:GITHUB_WORKSPACE/portable-tools/llvm/bin/x86_64-w64-mingw32-clang++.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Apply Randomizer launcher
+        if: inputs.randomizer
+        shell: pwsh
+        run: |
+          python tools/randomizer/fetch_source.py build/randomizer-source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/randomizer/apply_translation.py engine
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/randomizer/apply_desktop_launcher.py engine --source build/randomizer-source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Configure neutral runtime
         shell: pwsh
         run: |
@@ -121,6 +136,14 @@ jobs:
             & "build/runtime/$test.exe"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+      - name: Test Randomizer seed and save handling
+        if: inputs.randomizer
+        shell: pwsh
+        run: |
+          cmake --build build/runtime --parallel 3 --target generator-test run-catalog-test seed-activation-test run-launcher-test run-transfer-test document-transfer-test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build/runtime/randomizer --output-on-failure --no-tests=error -R 'generator-isolation|randomizer-(run-catalog|seed-activation|run-launcher|run-transfer|document-transfer)'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Stage neutral preview
         shell: pwsh
         run: python tools/native/stage_desktop_host.py --platform windows --engine engine --build build/runtime --output artifacts --windows-triplet x64-mingw-static

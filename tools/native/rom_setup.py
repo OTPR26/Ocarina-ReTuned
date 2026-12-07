@@ -615,16 +615,22 @@ class RomSetup:
             'runtime_revision': RUNTIME_REVISION, 'platform': platform.system(), 'architecture': platform.machine(),
             'private_local_artifact': True, 'redistributable': False,
             'files': {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob('*') if p.is_file()}})
-        kit = getattr(self, 'mac_randomizer_kit', None)
+        kit = getattr(self, 'randomizer_kit', None)
         if kit is not None:
             sys.path.insert(0, str(PROJECT / 'tools/randomizer'))
             from prepare_rom import build_title
             from stage_runtime import stage_runtime
-            self.checkpoint('compiling', 'Preparing Randomizer for this Mac…')
-            headers = kit.parent / json.loads(kit.read_text())['json_include']
-            result = build_title(rom, kit, self, 'mac-arm64', work / 'randomizer',
-                                 dict(json_headers=headers), input_cache=self.input_cache if rom is None else None,
+            self.checkpoint('compiling', 'Preparing Randomizer…')
+            if sys.platform == 'win32':
+                target, target_options = 'windows-x64', {'cmake_args': self.cmake_args}
+            else:
+                headers = kit.parent / json.loads(kit.read_text())['json_include']
+                target, target_options = 'mac-arm64', {'json_headers': headers}
+            result = build_title(rom, kit, self, target, work / 'randomizer',
+                                 target_options, input_cache=self.input_cache if rom is None else None,
                                  region=input_region)
+            if sys.platform == 'win32':
+                self.verify_title(Path(result['module']))
             store = profile_root / 'randomizer/runtime-store'
             retained = stage_runtime(result['manifest'], result['module'], store)
             active = work / 'randomizer-active.json'
@@ -851,8 +857,12 @@ def main():
             raise SetupError('The local preparation kit is incomplete.')
         setup = RomSetup(**options, jobs=args.jobs, progress=progress,
             cancel=FileCancellation(args.cancel_file) if args.cancel_file else None)
-        if sys.platform == 'darwin' and args.kit and (args.kit.parent / 'randomizer/runtime.elf').is_file():
-            setup.mac_randomizer_kit = args.kit.resolve()
+        if args.kit and (args.kit.parent / 'randomizer/runtime.elf').is_file():
+            windows_x64 = sys.platform == 'win32' and setup.windows_tools is not None and (
+                json.loads((setup.windows_tools / 'toolchain-manifest.json').read_text())['abi']
+                == 'x86_64-llvm-mingw-ucrt-20261006')
+            if sys.platform == 'darwin' or windows_x64:
+                setup.randomizer_kit = args.kit.resolve()
         if args.check_kit:
             setup.preflight()
             progress({'stage': 'checked', 'message': 'Local preparation tools are ready.'})
