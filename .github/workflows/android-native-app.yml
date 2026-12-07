@@ -34,7 +34,8 @@ jobs:
           path: sdl
           sparse-checkout: android-project/app/src/main/java
           persist-credentials: false
-      - name: Verify host provenance
+      - name: Verify build provenance
+        id: provenance
         env:
           GH_TOKEN: ${{ github.token }}
           HOST_RUN: ${{ inputs.host_run }}
@@ -44,6 +45,13 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$HOST_RUN" > host-run.json
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GUEST_RUN" > guest-run.json
+          guest_revision=$(jq -r .head_sha guest-run.json)
+          if [ "$guest_revision" != "$CANDIDATE_REVISION" ]; then
+            git fetch --no-tags --depth=1 origin "$guest_revision"
+            git diff --name-only "$guest_revision" "$CANDIDATE_REVISION" > guest-changes.txt
+          else
+            touch guest-changes.txt
+          fi
           if [ "$HOST_REVISION" != "$CANDIDATE_REVISION" ]; then
             git fetch --no-tags --depth=1 origin "$HOST_REVISION"
             git diff --name-only "$HOST_REVISION" "$CANDIDATE_REVISION" > host-changes.txt
@@ -57,15 +65,18 @@ jobs:
           assert r['head_sha'] == os.environ['HOST_REVISION']
           assert r['conclusion'] == 'success'
           assert r['path'] == '.github/workflows/android-native-host.yml'
-          allowed = {'.github/workflows/android-native-app.yml', '.github/workflows/remaining-hosts.yml',
+          workflow_only = {'.github/workflows/android-native-app.yml', '.github/workflows/native-arm64.yml'}
+          allowed = workflow_only | {'.github/workflows/remaining-hosts.yml',
                      'tools/ci/stage_android_preparation.py', 'tools/reframed/guest/native-overlay.patch'}
           assert set(open('host-changes.txt').read().splitlines()) <= allowed
           g = json.load(open('guest-run.json'))
           assert g['repository']['full_name'] == os.environ['GITHUB_REPOSITORY']
-          assert g['head_sha'] == os.environ['CANDIDATE_REVISION']
+          assert set(open('guest-changes.txt').read().splitlines()) <= workflow_only
+          assert g['display_title'] == 'Host components — game-patch'
           assert g['conclusion'] == 'success'
           assert g['path'] == '.github/workflows/remaining-hosts.yml'
           PY
+          echo "guest_revision=$guest_revision" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -76,7 +87,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.guest_run }}
-          name: Ocarina-ReTuned-Game-Patch-${{ github.sha }}
+          name: Ocarina-ReTuned-Game-Patch-${{ steps.provenance.outputs.guest_revision }}
           path: guest-patch
       - uses: actions/setup-python@v6
         with:
@@ -94,6 +105,11 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 \
             https://files.pythonhosted.org/packages/d5/b0/1f126035a4cbc6f488b97e4bd57a46a28b6ba29ca8b938cbda840601a18a/capstone-5.0.6.tar.gz \
             -o capstone.tar.gz
+          python tools/native/apply_android_port.py engine
+          python tools/reframed/apply_native_port.py engine
+          python tools/reframed/apply_renderer_port.py engine
+          python tools/native/apply_audio_port.py engine
+          python tools/frontend/apply_frontend_port.py engine
           python tools/native/prepare_android_app.py engine
           (cd guest-patch && sha256sum -c SHA256SUMS)
           python tools/ci/stage_android_preparation.py --engine engine --base-apk base.apk --capstone capstone.tar.gz --guest-patch guest-patch/android

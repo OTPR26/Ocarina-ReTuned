@@ -6,6 +6,11 @@ on:
         type: choice
         default: both
         options: [both, macos, android]
+      macos_runner:
+        description: Hosted Apple silicon runner
+        type: choice
+        default: macos-15
+        options: [macos-15, xcode-27]
 permissions:
   contents: read
 concurrency:
@@ -15,7 +20,7 @@ jobs:
   macos-services:
     name: macOS ARM64 services
     if: inputs.platform != 'android'
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -44,7 +49,7 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_MAXSIZE: 2G
     if: inputs.platform != 'android'
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
