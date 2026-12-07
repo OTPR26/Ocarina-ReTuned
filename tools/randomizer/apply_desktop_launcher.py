@@ -7,7 +7,7 @@ from apply_private_launcher import install_session_continue
 
 
 def install(engine, source):
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parent.as_posix()
     apply(engine)
     install_session_continue(engine)
     bootstrap = engine / 'ports/retuned-setup/first_run.cpp'
@@ -41,7 +41,7 @@ def install(engine, source):
         with cmake.open('a') as out:
             out.write(f'''
 {marker}
-set(RANDOMIZER_SOURCE "{source}" CACHE PATH "" FORCE)
+set(RANDOMIZER_SOURCE "{source.as_posix()}" CACHE PATH "" FORCE)
 set(RANDOMIZER_ENGINE "${{CMAKE_CURRENT_SOURCE_DIR}}" CACHE PATH "" FORCE)
 add_subdirectory("{root}" randomizer)
 foreach(target oot3d_native_game three_ds_recomp_runtime)
