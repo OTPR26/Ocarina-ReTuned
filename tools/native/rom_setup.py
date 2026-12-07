@@ -734,12 +734,15 @@ def launch_profile(root, installation, *, input_region=None):
                 arguments.extend([flag, value])
         return {**previous, 'arguments': arguments,
                 **({'native_input_region': input_region} if input_region is not None else {})}
+    desktop_interpolation = sys.platform == 'win32' or (
+        sys.platform.startswith('linux') and not hasattr(sys, 'getandroidapilevel'))
+    timing = 'native30_interpolated' if desktop_interpolation else 'native30_no_interpolation'
     arguments = ['--a32-process-manifest', str(installation / 'process-manifest.json'),
         '--title-plugin', str(installation / ('triaevum_title_aot' + ('.dylib' if sys.platform == 'darwin' else '.dll' if os.name == 'nt' else '.so'))),
         '--resource-root', str(root), '--renderer', 'nri', '--ui-profile', 'reframed',
         '--config', str(root / 'config/native-game.json'), '--controls-config', str(root / 'config/controls.json'),
         '--save-data', str(root / 'saves'), '--renderer-cache-directory', str(root / 'cache'),
-        '--gameplay-timing', 'native30_no_interpolation', '--presentation-rate', '30',
+        '--gameplay-timing', timing, '--presentation-rate', '30',
         '--width', '1280', '--height', '720', '--output', str(root / 'logs/native-summary.json')]
     return {'format': 'oot3d_native_game_launch_profile_v1', 'arguments': arguments,
             **({'native_input_region': input_region} if input_region is not None else {})}

@@ -112,6 +112,19 @@ class RomSetupTransactions(unittest.TestCase):
             self.assertEqual(args[args.index('--presentation-rate') + 1], '90')
         self.unchanged()
 
+    def test_new_desktop_profiles_allow_interpolation_at_native_game_speed(self):
+        (self.root / 'native-launch.json').unlink()
+        for platform, timing in (
+            ('win32', 'native30_interpolated'),
+            ('linux', 'native30_interpolated'),
+            ('darwin', 'native30_no_interpolation'),
+            ('android', 'native30_no_interpolation'),
+        ):
+            with self.subTest(platform=platform), patch.object(setup.sys, 'platform', platform):
+                args = setup.launch_profile(self.root, self.root / 'game')['arguments']
+                self.assertEqual(args[args.index('--gameplay-timing') + 1], timing)
+                self.assertEqual(args[args.index('--presentation-rate') + 1], '30')
+
     def test_activation_flush_supports_windows_writable_descriptor_requirement(self):
         original_sync = setup.os.fsync
         def windows_sync(descriptor):

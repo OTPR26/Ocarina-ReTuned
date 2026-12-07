@@ -8,13 +8,27 @@ def apply(engine):
     source = Path(__file__).parent
     destination = engine / 'ports/retuned-setup'
     destination.mkdir(parents=True, exist_ok=True)
-    for name in ('first_run.cpp', 'first_run.h', 'game_handoff.h', 'rom_picker.h', 'preparation_version.h', 'macos_profile.h', 'setup.cmake'):
+    for name in ('first_run.cpp', 'first_run.h', 'game_handoff.h', 'rom_picker.h',
+                 'preparation_version.h', 'macos_profile.h', 'desktop_timing.h', 'setup.cmake'):
         (destination / name).write_text((source / name).read_text())
     entry = engine / 'tools/oot3d/native_game_runtime/oot3d_native_game.cpp'
     text = entry.read_text()
-    include = '#if defined(RETUNED_DESKTOP_SETUP)\n#include "first_run.h"\n#endif\n'
+    include = '#if defined(RETUNED_DESKTOP_SETUP)\n#include "first_run.h"\n'
+    old_include = include + '#endif\n'
+    text = text.replace(old_include, '')
+    include += '#include "desktop_timing.h"\n#endif\n'
     if include not in text:
         text = include + text
+    load_profile = '        Oot3dNativeGame::LoadNativeGameLaunchProfile(profilePath);\n'
+    desktop_timing = (
+        '#if defined(RETUNED_DESKTOP_SETUP) && (defined(_WIN32) || defined(__linux__))\n'
+        '    RetunedSetup::EnableDesktopFrameRateSettings(profilePath, profileArguments);\n'
+        '#endif\n'
+    )
+    if desktop_timing not in text:
+        if text.count(load_profile) != 1:
+            raise ValueError('Expected one native launch profile loader')
+        text = text.replace(load_profile, load_profile + desktop_timing)
     wrapper = """
 #if defined(RETUNED_DESKTOP_SETUP)
 int main(int argc,char** argv) {
