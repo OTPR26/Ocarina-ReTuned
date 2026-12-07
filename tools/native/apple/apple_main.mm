@@ -34,14 +34,14 @@ static int RunPreparedAppleGame() {
         const auto setup=RetunedValidateAppleSetup(bundle);
         if(setup!=RetunedAppleStartupReady)return RetunedPresentAppleStartupIssue(setup);
         SDL_setenv("SDL_VULKAN_LIBRARY",[[bundle stringByAppendingPathComponent:@"Frameworks/MoltenVK.framework/MoltenVK"] UTF8String],1);
+        const auto displayHeight=static_cast<uint32_t>(std::min(UIScreen.mainScreen.nativeBounds.size.width,
+                                                              UIScreen.mainScreen.nativeBounds.size.height));
+        const float defaultScale=RetunedFrontend::DefaultGameplayScale(displayHeight ? displayHeight : 1080);
+        SDL_setenv("RETUNED_DEFAULT_RENDER_SCALE",std::to_string(defaultScale).c_str(),1);
 #if TARGET_OS_TV
         SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK,"0");
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
         SDL_SetHint(SDL_HINT_APPLE_TV_CONTROLLER_UI_EVENTS,"0");
-        const auto displayHeight=static_cast<uint32_t>(std::min(UIScreen.mainScreen.nativeBounds.size.width,
-                                                              UIScreen.mainScreen.nativeBounds.size.height));
-        const float defaultScale=RetunedFrontend::GameplayScaleForHeight(720,displayHeight ? displayHeight : 1080);
-        SDL_setenv("RETUNED_DEFAULT_RENDER_SCALE",std::to_string(defaultScale).c_str(),1);
         const NSSearchPathDirectory storageDirectory=NSCachesDirectory;
 #else
         const NSSearchPathDirectory storageDirectory=NSApplicationSupportDirectory;

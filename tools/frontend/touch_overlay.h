@@ -201,7 +201,25 @@ inline void DrawTouchSettings() {
  if(!TouchPlatform()){ImGui::TextWrapped("Touch controls are available on iPhone, iPad and Android.");return;}
  auto config=Ship::Context::GetRawInstance()->GetConfig();
  bool commit=false,enabled=TouchEnabled.load(),floating=TouchFloating.load();
- if(Toggle("Show touch controls",&enabled)){TouchVisibility.Configure(enabled);commit=true;}
+ if(Toggle("Show touch controls",&enabled)){
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
+  if(!enabled)ImGui::OpenPopup("Turn off touch controls?");
+  else {TouchVisibility.Configure(true);commit=true;}
+#else
+  TouchVisibility.Configure(enabled);commit=true;
+#endif
+ }
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
+ if(ImGui::BeginPopupModal("Turn off touch controls?",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
+  ImGui::TextUnformatted("You can turn them back on from Settings.");
+  if(ImGui::Button("Keep on"))ImGui::CloseCurrentPopup();
+  ImGui::SameLine();
+  if(ImGui::Button("Turn off")){
+   TouchVisibility.Configure(false);commit=true;ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
+ }
+#endif
 #ifdef __ANDROID__
  if(ImGui::Button("Edit touch layout")) {
   auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());

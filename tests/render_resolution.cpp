@@ -27,11 +27,14 @@ int main() {
 #if !defined(_WIN32)
     unsetenv("RETUNED_DEFAULT_RENDER_SCALE");
     assert(DefaultGameplayScale() == 1.f);
-    for (const auto height : {720U, 1080U, 2160U}) {
+    for (const auto height : {720U, 1080U, 1320U, 2160U}) {
         const auto value = std::to_string(GameplayScaleForHeight(720, height));
         setenv("RETUNED_DEFAULT_RENDER_SCALE", value.c_str(), 1);
         assert(GameplayResolution(height * 16 / 9, height, DefaultGameplayScale()).Height == 720);
     }
+    // A provisional screen size can differ from the actual framebuffer.
+    setenv("RETUNED_DEFAULT_RENDER_SCALE", "0.333333", 1);
+    assert(GameplayResolution(2860, 1320, DefaultGameplayScale(1320)).Height == 720);
     setenv("RETUNED_DEFAULT_RENDER_SCALE", "invalid", 1);
     assert(DefaultGameplayScale() == 1.f);
     unsetenv("RETUNED_DEFAULT_RENDER_SCALE");

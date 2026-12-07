@@ -91,7 +91,7 @@ def package(engine, build, output, identity="-", entitlements=None, profile=None
         metadata = {'CFBundleIconFile':'OcarinaReTuned.icns', 'CFBundleName': 'Ocarina ReTuned', 'CFBundleDisplayName': 'Ocarina ReTuned',
             'CFBundleExecutable': 'retuned-native', 'CFBundleIdentifier': 'io.github.otpr26.ocarinaretuned',
             'CFBundlePackageType': 'APPL', 'CFBundleVersion': '25',
-            'CFBundleShortVersionString': '0.8.0', 'NSHighResolutionCapable': True,
+            'CFBundleShortVersionString': '0.9.0', 'NSHighResolutionCapable': True,
             'LSMinimumSystemVersion': minimum_macos}
         (contents / 'Info.plist').write_bytes(plistlib.dumps(metadata))
         notices = resources / 'licenses'

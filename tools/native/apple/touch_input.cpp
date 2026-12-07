@@ -35,6 +35,11 @@ extern "C" void RetunedTouchSetEnabled(int enabled) {
  TouchVisibility.Show(enabled!=0);
  std::lock_guard lock(TouchMutex);NativeTouch.Reset();
 }
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
+extern "C" void RetunedIOSTouchOpenSettings(void) {
+ Fast::Oot3d::RequestUnifiedSettings();
+}
+#endif
 #ifdef __ANDROID__
 #include <jni.h>
 #include "texture_folder_jni.h"

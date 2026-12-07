@@ -4,8 +4,18 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 namespace RetunedFrontend {
+inline constexpr bool AppleMobileResolution =
+#if defined(__APPLE__) && (TARGET_OS_IOS || TARGET_OS_TV)
+    true;
+#else
+    false;
+#endif
+inline constexpr uint32_t AppleMobileGameplayHeight = 720;
 inline constexpr float MinimumRenderScale = 1.f / 3.f;
 struct GameplayExtent { uint32_t Width, Height; };
 inline float GameplayScale(float scale) {
@@ -19,7 +29,8 @@ inline GameplayExtent GameplayResolution(uint32_t width, uint32_t height, float 
 inline float GameplayScaleForHeight(uint32_t height, uint32_t outputHeight) {
     return outputHeight ? GameplayScale(float(height) / outputHeight) : 1.f;
 }
-inline float DefaultGameplayScale() {
+inline float DefaultGameplayScale(uint32_t outputHeight = 0) {
+    if (outputHeight) return GameplayScaleForHeight(AppleMobileGameplayHeight, outputHeight);
     const char* value = std::getenv("RETUNED_DEFAULT_RENDER_SCALE");
     if (!value) return 1.f;
     char* end = nullptr;

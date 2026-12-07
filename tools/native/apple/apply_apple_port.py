@@ -1,6 +1,7 @@
 """Adapt the pinned SDL/Vulkan host for Apple's mobile SDKs."""
 from pathlib import Path
 import argparse,sys
+import subprocess
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from apply_macos_port import apply as apply_macos
@@ -11,6 +12,12 @@ def apply(engine):
     engine=Path(engine)
     from patch_motion_composition import apply as patch_motion
     patch_motion(engine)
+    scene_patch = Path(__file__).with_name('scene-effects.patch').resolve()
+    patch_cmd = ['patch', '--batch', '--silent', '-p1', '-i', str(scene_patch)]
+    already_applied = subprocess.run([*patch_cmd, '--dry-run', '--reverse', '--force'],
+                                     cwd=engine, capture_output=True)
+    if already_applied.returncode:
+        subprocess.run([*patch_cmd, '--forward'], cwd=engine, check=True)
     if "RETUNED_APPLE_MOBILE" not in (engine/"tools/oot3d/native_game_runtime/oot3d_native_game.cpp").read_text():
         apply_macos(engine)
     runtime=engine/'runtime/three_ds_recomp'

@@ -102,8 +102,7 @@ public final class PlayerModelsActivity extends Activity {
         new Thread(()->{
             File input = null;
             try (PreparationSession session=PreparationSession.acquire(new File(getFilesDir(),"native-data"))) {
-                // No worker using this build can hold a Python transaction now.
-                new File(getFilesDir(),"native-data/.rom-setup.lock").delete();
+                session.recoverInterruptedPreparation(getFilesDir());
                 if(selection!=null) {
                     input = File.createTempFile("player-model-",".pak",getCacheDir());
                     try(InputStream source=getContentResolver().openInputStream(selection.getData()); OutputStream out=new FileOutputStream(input)) {

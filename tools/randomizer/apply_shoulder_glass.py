@@ -6,7 +6,23 @@ from apply_host_services import BASE
 def install(engine):
     header=engine/BASE/'retuned_touch_hud_runtime.h'
     candidate=engine/BASE/'oot3d_native_a32_candidate_dispatch.cpp'
+    frame=engine/BASE/'oot3d_native_a32_window_frame.cpp'
+    def align_controller_overlay():
+        call='auto clean=RetunedFrontend::NativeTouchHud.CleanActionOverlay('
+        before='      '+call
+        if 'controllerOverlayAspect' in frame.read_text():return
+        patch(header, 'const oot3d::ui::UiTextureIdentity* actionAtlas)const {',
+              'const oot3d::ui::UiTextureIdentity* actionAtlas,float controllerOverlayAspect)const {')
+        for positions in ('CleanActionPositions','CleanActionTextPositions'):
+            prefix=f'TouchHudWindowPoint({positions}[v*3],{positions}[v*3+1],'
+            patch(header,prefix+'TouchHudAspect.load())',prefix+'controllerOverlayAspect)')
+        patch(frame,before+'process.Memory(),*atlas,actionAtlas?&*actionAtlas:nullptr);',
+              '#if defined(__ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__)\n'
+              '      const float controllerOverlayAspect=static_cast<float>(width)/height;\n'
+              '#else\n      const float controllerOverlayAspect=RetunedFrontend::TouchHudAspect.load();\n#endif\n'+
+              before+'process.Memory(),*atlas,actionAtlas?&*actionAtlas:nullptr,controllerOverlayAspect);')
     if 'touchHud.ShadeBumperPositions(*dispatch.Memory);' in candidate.read_text():
+        align_controller_overlay()
         return
     patch(header,'#include "legacy_hud_anchor.h"','#include "legacy_hud_anchor.h"\n#include "../reframed/manual_jump_hud.h"')
     patch(header,' bool Ready()const', ''' void ShadeBumperPositions(Oot3dNativeGame::NativeA32Memory& memory) {
@@ -59,6 +75,8 @@ def install(engine):
           '(pc==touchHud.Upload||pc==touchHud.PrepareAction||pc==0x00317D1Cu)')
     patch(candidate,'touchHud.PlaceLegacyDpad(*dispatch.Memory);touchHud.PlaceItems(*dispatch.Memory);',
           'touchHud.PlaceLegacyDpad(*dispatch.Memory);touchHud.ShadeBumperPositions(*dispatch.Memory);touchHud.PlaceItems(*dispatch.Memory);')
+
+    align_controller_overlay()
 
 if __name__=='__main__':
     import sys

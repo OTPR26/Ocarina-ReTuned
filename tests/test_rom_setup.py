@@ -30,6 +30,17 @@ class RomSetupTransactions(unittest.TestCase):
             with patch.object(setup.sys, 'getandroidapilevel', create=True):
                 self.assertIsNone(setup.desktop_randomizer_target(None))
 
+    def test_prepare_releases_log_before_export_or_retry(self):
+        worker = setup.RomSetup(engine=self.root, ips='unused', elf='unused', host='unused')
+        with patch.object(worker, 'preflight'), patch.object(worker, '_prepare') as prepare:
+            prepare.side_effect = setup.SetupError('preparation failed')
+            with self.assertRaises(setup.SetupError):
+                worker.prepare(None, self.root)
+            self.assertIsNone(worker.log)
+            prepare.side_effect = None
+            worker.prepare(None, self.root)
+            self.assertIsNone(worker.log)
+
     def test_mac_finder_environment_discovers_tools_without_changing_parent(self):
         import os
         import shutil

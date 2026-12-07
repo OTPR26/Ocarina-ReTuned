@@ -45,25 +45,27 @@ The downloads do not include a ROM, a prepared game module, or saves. First-run 
 
 ## Downloads and installation
 
-Choose the download for your platform from the [Preview release](https://github.com/OTPR26/Ocarina-ReTuned/releases/tag/v0.6.5). Installation instructions and SHA-256 checksums are included on the release page.
+Choose the download for your platform from the [Preview release](https://github.com/OTPR26/Ocarina-ReTuned/releases/tag/v0.8.1). Installation instructions and SHA-256 checksums are included on the release page.
 
 Allow the game-preparation update to finish before playing.
 
-Update existing game preparation for the file-selection fix. Android applies preparation updates automatically; on desktop, use **Settings → General → Update game preparation** if needed. For iOS, tvOS, and Switch, prepare a new app with the current toolkit and retain your existing saves. Retained desktop runtimes may still display 0.5.6 in their startup footer.
+Android applies preparation updates automatically. On desktop, use **Settings → General → Update game preparation** if needed. For iOS, tvOS, and Switch, prepare the current package and retain your existing saves.
+
+Randomizer is available on Android, Mac, iOS, tvOS, and Switch. Windows and Linux support is planned.
 
 For iOS and Apple TV, use the unsigned packages included in the latest Preview. **Preparing these apps requires a Mac with Xcode. Windows and Linux cannot currently prepare the Apple apps.**
 
 | Platform | Download | Requirements and setup |
 | --- | --- | --- |
-| Windows x64 | `Ocarina-ReTuned-0.6.7-Windows-x64.zip` | Extract and run `OcarinaReTuned.exe`. Compiler and preparation tools are included: select your ROM and wait for preparation to finish. |
-| Mac | `Ocarina-ReTuned-0.6.6-Mac.zip` | Apple silicon, macOS 15 or later. Extract `Ocarina ReTuned.app`. ROM preparation requires Apple C++ command-line tools. CMake and Ninja are included. The app is ad-hoc signed and is not notarized. |
-| Linux x86_64 | `Ocarina-ReTuned-0.6.5-Linux-x86_64.tar.gz` | Extract and run `Ocarina-ReTuned.sh`. Requires glibc 2.38 or later, system graphics drivers, and a C++20 compiler with system headers. CMake and Ninja are included. Audio uses your desktop audio session. |
-| Android ARM64 | `Ocarina-ReTuned-0.6.5-Android-arm64.apk` | Install the APK and select your ROM. Preparation runs entirely on the device; no desktop companion is needed. |
-| iOS | `Ocarina-ReTuned-0.6.5-iOS-Unsigned.ipa` | Unsigned; requires ROM preparation on a Mac with Xcode, then signing and installation. See below. |
-| tvOS | `Ocarina-ReTuned-0.6.5-tvOS-Unsigned.ipa` | Unsigned; requires ROM preparation on a Mac with Xcode, then signing and installation. See below. |
-| Windows ARM64 | `Ocarina-ReTuned-0.6.7-Windows-ARM64.zip` | Experimental; Windows on ARM with a Vulkan driver. Preparation tools are included. Native ARM64 gameplay is unverified. |
-| Linux ARM64 | `Ocarina-ReTuned-0.6.5-Linux-ARM64.tar.gz` | Experimental; Ubuntu 24.04 / glibc 2.39 or newer, Vulkan drivers and a C++20 compiler with system headers. CMake and Ninja are included. ROM preparation passed in an ARM64 VM; physical GPU gameplay is unverified. |
-| Switch | `Ocarina-ReTuned-0.6.5-Switch-Experimental.zip` | Experimental; desktop ROM preparation required. Tested in emulation only. See the [Switch setup guide](documentation/Switch-setup.md). Use the mobile version of optional texture packs. |
+| Windows x64 | `Ocarina-ReTuned-0.8.1-Windows-x64.zip` | Extract and run `OcarinaReTuned.exe`. Compiler and preparation tools are included: select your ROM and wait for preparation to finish. |
+| Mac | `Ocarina-ReTuned-0.8.1-Mac.zip` | Apple silicon, macOS 15 or later. Extract `Ocarina ReTuned.app`. ROM preparation requires Apple C++ command-line tools. CMake and Ninja are included. The app is ad-hoc signed and is not notarized. |
+| Linux x86_64 | `Ocarina-ReTuned-0.8.0-Linux-x86_64.tar.gz` | Extract and run `Ocarina-ReTuned.sh`. Requires glibc 2.38 or later, system graphics drivers, and a C++20 compiler with system headers. CMake and Ninja are included. Audio uses your desktop audio session. |
+| Android ARM64 | `Ocarina-ReTuned-0.8.1-Android-arm64.apk` | Install the APK and select your ROM. Preparation runs entirely on the device; no desktop companion is needed. |
+| iOS | `Ocarina-ReTuned-0.8.1-iOS-Unsigned.ipa` | Unsigned; requires ROM preparation on a Mac with Xcode, then signing and installation. See below. |
+| tvOS | `Ocarina-ReTuned-0.8.1-tvOS-Unsigned.ipa` | Unsigned; requires ROM preparation on a Mac with Xcode, then signing and installation. See below. |
+| Windows ARM64 | `Ocarina-ReTuned-0.8.0-Windows-ARM64.zip` | Experimental; Windows on ARM with a Vulkan driver. Preparation tools are included. Native ARM64 gameplay is unverified. |
+| Linux ARM64 | `Ocarina-ReTuned-0.8.0-Linux-ARM64.tar.gz` | Experimental; Ubuntu 24.04 / glibc 2.39 or newer, Vulkan drivers and a C++20 compiler with system headers. CMake and Ninja are included. ROM preparation passed in an ARM64 VM; physical GPU gameplay is unverified. |
+| Switch | `Ocarina-ReTuned-0.8.1-Switch-Experimental.zip` | Experimental; desktop ROM preparation required. Tested in emulation only. See the [Switch setup guide](documentation/Switch-setup.md). Use the mobile version of optional texture packs. |
 
 ### iOS and Apple TV
 
@@ -105,13 +107,14 @@ Keep a separate backup of saves before installing a Preview or changing signing 
 
 ## What's next
 
+- Next release: default to 720p gameplay rendering at 30 FPS on iOS and tvOS. Verify the default on both platforms before publishing.
 - R/ZR item selection: use R to open an item-selection menu and ZR to use the selected item, building on the optional Remake HUD preset.
 
 - Expand the Cheats menu toward Ship of Harkinian parity, adding and testing more options.
 - Regional ROM support: Japan, Korea, and Taiwan, following European support in 0.5.8. See [regional support](documentation/Regional-support.md).
 - Portable player-model library: convert and export models on Mac, Windows, and Linux; import compatible packages into a Models library on iOS, tvOS, and other platforms; select child and adult models before starting gameplay. Include Original Link, compatibility checks, and a transfer flow for Apple TV. On-device raw PAK conversion on Apple platforms is a separate follow-up.
-- Continue investigating Android startup crashes using the new diagnostic reports: [#1](https://github.com/OTPR26/Ocarina-ReTuned/issues/1) and [#3](https://github.com/OTPR26/Ocarina-ReTuned/issues/3).
-- Improve experimental Mali compatibility: identify working custom-driver versions, investigate Android swapchain/buffer failures in #3 separately from the black gameplay output in [#26](https://github.com/OTPR26/Ocarina-ReTuned/issues/26), and add a small rendering diagnostic that does not require ROM preparation. Profile performance after rendering is reliable; validate changes with affected-device testers.
+- Improve Android preparation on low-memory systems and recover interrupted setup automatically. See [#45](https://github.com/OTPR26/Ocarina-ReTuned/issues/45) and [#38](https://github.com/OTPR26/Ocarina-ReTuned/issues/38).
+- Improve experimental Mali compatibility. Add a rendering diagnostic for the black gameplay output in [#26](https://github.com/OTPR26/Ocarina-ReTuned/issues/26) that can run before ROM preparation. Track performance separately in [#35](https://github.com/OTPR26/Ocarina-ReTuned/issues/35) and [#50](https://github.com/OTPR26/Ocarina-ReTuned/issues/50).
 - Further preparation-cache improvements for small game-code updates.
 - Prepare iOS and tvOS apps on Windows and Linux without requiring users to own a Mac. The planned approach uses bundled open-source compiler tools and a portable game-module interface, with all ROM processing kept local. This is under investigation and is not available in the current Preview.
 

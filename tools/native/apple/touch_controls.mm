@@ -435,6 +435,7 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
 @property(nonatomic, strong) NSArray<RetunedTouchButton*>* cButtons;
 @property(nonatomic, strong) NSArray<RetunedTouchButton*>* allInputButtons;
 @property(nonatomic, strong) UIButton* visibilityButton;
+@property(nonatomic, strong) UIButton* recoverySettingsButton;
 @property(nonatomic) BOOL controlsHiddenByUser;
 @property(nonatomic) BOOL controlsEnabled;
 @property(nonatomic) BOOL menuVisible;
@@ -575,6 +576,16 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
                                   action:@selector(toggleControlsVisibility)
                         forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:self.visibilityButton];
+
+        self.recoverySettingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [self.recoverySettingsButton setTitle:@"Settings" forState:UIControlStateNormal];
+        [self.recoverySettingsButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        self.recoverySettingsButton.backgroundColor = [UIColor colorWithWhite:0 alpha:.65];
+        self.recoverySettingsButton.layer.cornerRadius = 6;
+        self.recoverySettingsButton.hidden = YES;
+        [self.recoverySettingsButton addTarget:self action:@selector(openRecoverySettings)
+                              forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:self.recoverySettingsButton];
     }
     return self;
 }
@@ -703,12 +714,19 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
 }
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
+    if (self.layoutEditor && CGRectContainsPoint(self.bounds, point)) {
+        CGPoint editorPoint = [self convertPoint:point toView:self.layoutEditor];
+        return [self.layoutEditor hitTest:editorPoint withEvent:event] ?: self.layoutEditor;
+    }
     UIView* hit = [super hitTest:point withEvent:event];
-    if (self.layoutEditor) return hit ?: self.layoutEditor;
     if (hit == self || hit == self.controlGroup) {
         return nil;
     }
     return hit;
+}
+
+- (void)openRecoverySettings {
+    RetunedIOSTouchOpenSettings();
 }
 
 - (void)toggleControlsVisibility {
@@ -728,6 +746,7 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
     self.buttonZR.hidden=hideGameplayControls || !(self.extraShoulders || self.manualJump!=0);
     self.buttonBack.hidden = hideGameplayControls;
     self.visibilityButton.hidden = !self.controlsEnabled;
+    self.recoverySettingsButton.hidden = self.controlsEnabled;
 }
 
 - (void)setRetunedMenuVisible:(BOOL)visible {
@@ -848,6 +867,8 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
         CGRectMake(width - safe.right - toggleSize - 10.0 * scale,
                    height - safe.bottom - toggleSize - 10.0 * scale,
                    toggleSize, toggleSize);
+    self.recoverySettingsButton.frame =
+        CGRectMake(width - safe.right - 90, height - safe.bottom - 54, 80, 44);
 
     [self.controlGroup sendSubviewToBack:self.rightStick];
     [self.controlGroup sendSubviewToBack:self.leftStick];

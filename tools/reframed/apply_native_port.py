@@ -69,6 +69,41 @@ def apply_streaming_generation(engine):
          '    # Source files were written incrementally; the manifest commits completion.\n')
 
 
+def apply_translation_memory_reduction(engine):
+    root = Path(engine) / 'tools/oot3d/native_a32_runtime'
+    decoder = root / 'upstream/src/oot3d_pack/arm_decode.py'
+    edit(decoder, '@dataclass(frozen=True)\nclass DecodedInstruction:',
+         '@dataclass(frozen=True, slots=True)\nclass DecodedInstruction:')
+    program = root / 'whole_aot_program.py'
+    edit(program, '    entry_to_block = {block.pc: block.index for block in blocks}',
+         '    # Blocks own their instruction records now. Release the decoder cache before closure.\n'
+         '    del decoder, flow_slots, reachable, literal_sources\n'
+         '    entry_to_block = {block.pc: block.index for block in blocks}')
+    generator = root / 'whole_aot_cpp.py'
+    edit(generator, '@dataclass(frozen=True)\nclass Instruction:',
+         '@dataclass(frozen=True, slots=True)\nclass Instruction:')
+    edit(generator, '    selected: list[Function] = []',
+         '    selected: list[Function] = []\n'
+         '    loaded_blocks: dict[int, Block] = {}')
+    edit(generator, '            block_record = blocks_by_id[block_id]',
+         '            if block_id in loaded_blocks:\n'
+         '                blocks.append(loaded_blocks[block_id])\n'
+         '                continue\n'
+         '            block_record = blocks_by_id[block_id]')
+    edit(generator, '''            blocks.append(
+                Block(
+                    block_id,
+                    pc,
+                    end_pc,
+                    instructions,
+                    tuple(block_record.get("successors", [])),
+                )
+            )''', '''            block = Block(block_id, pc, end_pc, instructions,
+                          tuple(block_record.get("successors", [])))
+            loaded_blocks[block_id] = block
+            blocks.append(block)''')
+
+
 def apply_update_sharding(engine):
     """Keep injected ReFramed code from invalidating every game-code shard."""
     path = Path(engine) / 'tools/oot3d/native_a32_runtime/whole_aot_cpp.py'
@@ -95,6 +130,7 @@ def apply_translation_support(engine):
     """Generic ARM lowering and memory support, also used by preparation kits."""
     apply_plugin_exports(engine)
     apply_streaming_generation(engine)
+    apply_translation_memory_reduction(engine)
     apply_update_sharding(engine)
     root = Path(engine) / 'tools/oot3d/native_a32_runtime'
     edit(root / 'whole_aot_cpp.py',

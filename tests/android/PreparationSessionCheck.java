@@ -18,6 +18,13 @@ public final class PreparationSessionCheck {
             } catch(IOException expected) { System.out.println("BLOCKED"); }
             return;
         }
+        if(args.length>1 && args[1].equals("recover")) {
+            try (PreparationSession session = PreparationSession.acquire(root)) {
+                session.recoverInterruptedPreparation(root.getParentFile());
+            }
+            System.out.println("RECOVERED");
+            return;
+        }
         try(PreparationSession first=PreparationSession.acquire(root)) {
             boolean blocked=false;
             try(PreparationSession second=PreparationSession.acquire(root)) { }

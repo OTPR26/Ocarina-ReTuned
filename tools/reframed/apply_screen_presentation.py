@@ -132,6 +132,8 @@ unsigned ScreenPresentation_CanSwitch(void) {
     apply_dual_gear_preview(root)
     from apply_visions_layout import apply as apply_visions_layout
     apply_visions_layout(root)
+    from apply_cutscene_input import apply as apply_cutscene_input
+    apply_cutscene_input(root)
 
     # The native sidebar has a dedicated four-glyph renderer (X, Y, I, II).
     # Suppress only that draw in Dual, as ReMasked does for native item labels.

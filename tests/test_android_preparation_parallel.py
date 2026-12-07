@@ -1,5 +1,6 @@
 """Bounded Android compilation, cancellation, and deterministic linking."""
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
@@ -207,6 +208,18 @@ class AndroidPreparationCache(unittest.TestCase):
             self.assertEqual(worker.compilation_statistics['reused_units'] + len(worker.launched), 8)
 
 class PreparationActivity(unittest.TestCase):
+    def test_translation_checkpoint_records_memory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            worker, _, _ = AndroidParallelPreparation().fixture(root)
+            worker.diagnostic_root = root
+            with patch.object(android, 'memory_snapshot', return_value=(4096, 1024)):
+                worker.checkpoint('translating', 'Translating the game')
+            activity = json.loads((root / 'setup-activity.json').read_text())
+            self.assertEqual(activity['stage'], 'translating')
+            self.assertEqual(activity['physical_bytes'], 4096)
+            self.assertEqual(activity['available_bytes'], 1024)
+
     def test_process_counters_and_missing_process(self):
         fields = ['S'] + ['0'] * 21
         fields[11], fields[12], fields[21] = '12', '8', '3'

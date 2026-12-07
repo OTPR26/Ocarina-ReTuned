@@ -125,7 +125,7 @@ class SwitchSetup(RomSetup):
                 title, binary)])
         nacp = work / 'OcarinaReTuned.nacp'
         self.run([self.sdk / ('tools/bin/nacptool' + self.suffix), '--create',
-            'Ocarina ReTuned', 'OTPR26', '0.8.0', nacp])
+            'Ocarina ReTuned', 'OTPR26', '0.9.0', nacp])
         nro = work / 'Ocarina-ReTuned.nro'
         self.run([self.sdk / ('tools/bin/elf2nro' + self.suffix), binary, nro,
             '--nacp=' + str(nacp), '--icon=' + str(self.link_kit / 'icon.jpg')])

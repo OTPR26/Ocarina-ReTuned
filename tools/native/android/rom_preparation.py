@@ -98,10 +98,12 @@ class AndroidRomSetup(RomSetup):
             self._timed_stage, self._stage_started = stage, time.monotonic()
         root = getattr(self, 'diagnostic_root', None)
         if root is not None:
+            physical_memory, available_memory = memory_snapshot()
             try:
                 write_json(root / 'setup-activity.json', {
                     'format': 'retuned_preparation_activity_v1', 'stage': stage,
-                    'updated_at': time.time(), 'completed': completed, 'total': total})
+                    'updated_at': time.time(), 'completed': completed, 'total': total,
+                    'physical_bytes': physical_memory, 'available_bytes': available_memory})
             except OSError:
                 pass
         if completed is None:

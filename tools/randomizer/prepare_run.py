@@ -235,7 +235,7 @@ def _prepare(config, seed_path, android_setup=None, toolkit_identity=None, *, en
         run([sys.executable, a32/'whole_aot_program.py' , '--code', image/'code.bin',
              '--inventory', image/'inventory.csv', '--boundary-audit',
              a32/'upstream/analysis/codebin_callable_boundary_residue_audit_166.csv',
-             '--observed-sites', image/'observed-sites.json', '--include-instructions',
+             '--observed-sites', image/'observed-sites.json',
              '--executable-size', next(s['file_size'] for s in manifest['process']['segments'] if s['name']=='text'),
              '--output', work/'program.json'], 'Translating game')
         program = json.loads((work/'program.json').read_text())

@@ -144,6 +144,7 @@ public final class RomPreparationService extends Service {
     private void prepareRandomizer(File job) {
         cancelFile = new File(job, "cancel");
         try (PreparationSession session = PreparationSession.acquire(new File(getFilesDir(), "native-data"))) {
+            session.recoverInterruptedPreparation(getFilesDir());
             progress("tools", "Preparing the local randomizer tools…");
             File kit = PreparationKit.install(this);
             if (cancelFile.exists()) { progress("cancelled", "Randomizer preparation cancelled."); return; }
@@ -179,13 +180,7 @@ public final class RomPreparationService extends Service {
             if (selected == null && !reuseInputs) throw new IOException("Choose your ROM to begin setup.");
             File userdata = getExternalFilesDir(null);
             if (userdata == null) throw new IOException("App data storage is unavailable.");
-            if (!internal.isDirectory() && !internal.mkdirs()) throw new IOException("Cannot create game data directory.");
-            // This is the only preparation service process and no worker is
-            // active before this job. Remove only its reserved interrupted work,
-            // never immutable installations or the external save/settings tree.
-            File[] partials = internal.listFiles((directory, name) -> name.startsWith(".rom-setup-"));
-            if (partials != null) for (File partial : partials) PreparationKit.deleteTree(partial);
-            new File(internal, ".rom-setup.lock").delete();
+            session.recoverInterruptedPreparation(getFilesDir());
             cancelFile = new File(internal, "cancel-request"); cancelFile.delete();
             if (cancelRequested.get()) new FileOutputStream(cancelFile).close();
             progress("tools", "Preparing the local setup tools...");

@@ -1,0 +1,148 @@
+--- a/runtime/three_ds_recomp/src/fast/backends/gfx_vulkan_pica_display.cpp
++++ b/runtime/three_ds_recomp/src/fast/backends/gfx_vulkan_pica_display.cpp
+@@ -548,6 +548,10 @@
+                                                  presentationPerspective->Projection, presentationPerspective->FarPlane,
+                                                  &bodies, resolveWaterMap(*sceneViewTarget));
+         }();
++        const auto requestedAo = presentationSettings.Effects.AmbientOcclusion;
++        const bool aoReady = requestedAo == Oot3d::AmbientOcclusionMode::Cacao ? mCacaoPass.Available()
++            : requestedAo == Oot3d::AmbientOcclusionMode::Mxao ? mMxaoPass.Available()
++            : mAmbientOcclusionPass.Available();
+         const auto effectPlan = Oot3d::BuildDisplayEffectPlan({
+             .AlphaOverlay = alphaOverlay,
+             .WorldSurface = worldSurface,
+@@ -557,8 +561,7 @@
+             .SmaaAvailable = mSmaa1xPass.Available(),
+             .ForceTaa = environmentEnabled("OOT3D_GRAPHICS_TAA"),
+             .ForceMotion = environmentEnabled("OOT3D_GRAPHICS_MOTION"),
+-            .AmbientOcclusion =
+-                presentationSettings.Effects.AmbientOcclusion,
++            .AmbientOcclusion = aoReady ? requestedAo : Oot3d::AmbientOcclusionMode::Off,
+             .AmbientOcclusionTemporal =
+                 presentationSettings.Effects.AmbientOcclusion == Oot3d::AmbientOcclusionMode::Mxao &&
+                 presentationSettings.Effects.MxaoTemporal && mMxaoPass.Available(),
+@@ -3311,18 +3314,28 @@
+                  !compositeForTaa) ||
+                 (wantsTaa && !taaForDisplay) ||
+                 (wantsSmaa && !smaaForDisplay);
+-            if (declaredSceneStageFailed) {
++            const auto useSourceTarget = [&]() {
++                if (!copySource || !copySource->ColorImage || !copySource->Width || !copySource->Height)
++                    throw std::runtime_error("Native scene copy has no source image");
++                recordDeclared(Oot3d::DisplayEffectPass::SceneComposition,
++                               EffectOutcome::Skipped);
++                copyOutput->Image = copySource->ColorImage;
++                copyOutput->Format = VK_FORMAT_R8G8B8A8_UNORM;
++                copyOutput->Width = copySource->Width;
++                copyOutput->Height = copySource->Height;
++                copyOutput->ShaderRead = false;
++                copyOutput->Encoding = Oot3d::NativePicaSceneColorEncoding();
++                copyOutput->SceneEffectsResolved =
++                    display.SceneEffectsResolved;
+                 mDiagnostics.RecordDisplayEffectGraphExecution(
+                     effectExecution.Summary());
+-                // A declared stage that did not produce its output is a fatal
+-                // boundary failure, not a fallback to the base colour target.
+                 restoreEffectPassGuides();
+                 restoreBoundarySourceColor();
+-                SetNativeError(
+-                    error,
+-                    "native scene boundary did not resolve every declared "
+-                    "scene stage");
+-                return false;
++                return true;
++            };
++            if (declaredSceneStageFailed) {
++                // This boundary still has a valid game image when an optional effect skips the frame.
++                return useSourceTarget();
+             }
+             // The declared scene colour, not an effect name, decides whether
+             // this boundary composed anything: when no scene stage applies, the
+@@ -3363,26 +3376,7 @@
+                     "native scene boundary source has no internal extent");
+             }
+             if (!composedScene) {
+-                // No scene stage applies to this version: either none is
+-                // declared, or the colour the source target already holds
+-                // carries them. The identity import of that target is the
+-                // composed scene, and it keeps the version's own provenance so
+-                // a consumer of this copy does not resolve the scene again.
+-                recordDeclared(Oot3d::DisplayEffectPass::SceneComposition,
+-                               EffectOutcome::Skipped);
+-                copyOutput->Image = copySource->ColorImage;
+-                copyOutput->Format = VK_FORMAT_R8G8B8A8_UNORM;
+-                copyOutput->Width = compositionWidth;
+-                copyOutput->Height = compositionHeight;
+-                copyOutput->ShaderRead = false;
+-                copyOutput->Encoding = Oot3d::NativePicaSceneColorEncoding();
+-                copyOutput->SceneEffectsResolved =
+-                    display.SceneEffectsResolved;
+-                mDiagnostics.RecordDisplayEffectGraphExecution(
+-                    effectExecution.Summary());
+-                restoreEffectPassGuides();
+-                restoreBoundarySourceColor();
+-                return true;
++                return useSourceTarget();
+             }
+             // The composed scene is materialized once, at the source's own
+             // internal extent, in the encoded domain the native consumer
+@@ -3721,16 +3715,27 @@
+         mDiagnostics.RecordDisplayEffectPhysicalPlan(
+             physicalEffectPlan.Summary());
+
+-        const auto* scanoutPass = effectPlan.FindPass(
+-            Oot3d::DisplayEffectPass::Scanout);
++        const auto terminal = Oot3d::DisplayEffectPass::Scanout;
++        auto scanoutReads = effectResources.ResolveReads(effectPlan.Bindings(terminal));
++        mDiagnostics.RecordDisplayEffectGraphBindings(scanoutReads.Validation, false);
++        const bool useSceneColor = !scanoutReads.Complete();
++        // Optional effects can skip a frame when their guide or output is unavailable.
++        // Present the original image with the plain scanout resource contract for that frame.
++        static const auto plainPlan = Oot3d::BuildDisplayEffectPlan({.AlphaOverlay = true});
++        static const auto plainScanoutBarriers = Oot3d::BuildEffectPassBarrierPlan(plainPlan.Graph, "Scanout");
++        const auto& terminalPlan = useSceneColor ? plainPlan : effectPlan;
++        if (useSceneColor) {
++            scanoutReads = effectResources.ResolveReads(plainPlan.Bindings(terminal));
++            if (!scanoutReads.Complete()) {
++                throw std::runtime_error("PICA scanout is missing its source image");
++            }
++        }
++        const auto* scanoutPass = terminalPlan.FindPass(terminal);
+         if (scanoutPass == nullptr) {
+             throw std::runtime_error(
+                 "display effect graph has no compiled scanout pass");
+         }
+-        const auto scanoutReads = resolveEffectPassReads(
+-            Oot3d::DisplayEffectPass::Scanout);
+-        const auto* graphScanoutSource = findEffectColorRead(
+-            scanoutReads, Oot3d::DisplayEffectPass::Scanout);
++        const auto* graphScanoutSource = scanoutReads.FindFirstColorRead(terminalPlan.Bindings(terminal));
+         if (graphScanoutSource == nullptr ||
+             graphScanoutSource->Kind !=
+                 Oot3d::EffectResourceBindingKind::Image ||
+@@ -3844,11 +3849,11 @@
+                 display.Width,
+                 display.Height,
+                 mHiZDepthPyramidPass.MipCount(),
+-                aoForDisplay,
+-                outlineForDisplay,
+-                reflectionsForDisplay,
+-                taaForDisplay || fsrForDisplay || dlssForDisplay,
+-                effectsCompositedForScanout,
++                aoForDisplay && !useSceneColor,
++                outlineForDisplay && !useSceneColor,
++                reflectionsForDisplay && !useSceneColor,
++                (taaForDisplay || fsrForDisplay || dlssForDisplay) && !useSceneColor,
++                effectsCompositedForScanout && !useSceneColor,
+                 scanoutInputEncoding,
+                 mSwapchainFormat == VK_FORMAT_B8G8R8A8_SRGB ||
+                     mSwapchainFormat == VK_FORMAT_R8G8B8A8_SRGB,
+@@ -3885,7 +3890,7 @@
+             scissor.extent.height,
+             {mClearColor[0], mClearColor[1],
+              mClearColor[2], mClearColor[3]},
+-            alphaOverlay}, scanoutBarrierPlan);
++            alphaOverlay}, useSceneColor ? plainScanoutBarriers : scanoutBarrierPlan);
+         if (nriScanout) {
+             recordEffectPassTransitions(
+                 mNriPicaScanoutPass.LastBarrierExecution());
