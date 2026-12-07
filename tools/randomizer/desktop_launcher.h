@@ -1,6 +1,6 @@
 #pragma once
 #include "desktop_documents.h"
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__linux__)
 #include "desktop_timing.h"
 #endif
 #include "launch_arguments.h"
@@ -53,7 +53,11 @@ inline void TickDesktopLauncher() {
         constexpr auto moduleName = "title.dll";
 #else
         const auto* location = std::getenv("RETUNED_NORMAL_LAUNCH_PROFILE");
+#if defined(__linux__)
+        constexpr auto moduleName = "title.so";
+#else
         constexpr auto moduleName = "title.dylib";
+#endif
 #endif
         if (!location) return;
         try {
@@ -67,7 +71,7 @@ inline void TickDesktopLauncher() {
                 throw std::runtime_error("Invalid installed Randomizer runtime");
             const auto path = store / "runtimes" / id;
             auto normal = nlohmann::json::parse(std::ifstream(profile)).at("arguments").get<std::vector<std::string>>();
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__linux__)
             RetunedSetup::EnableDesktopFrameRateSettings(profile, normal);
 #endif
             host = std::make_unique<DesktopLauncher>(runs,

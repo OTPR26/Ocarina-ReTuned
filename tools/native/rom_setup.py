@@ -627,6 +627,9 @@ class RomSetup:
             if sys.platform == 'win32':
                 target, target_options = 'windows-x64', {'cmake_args': self.cmake_args}
                 build_directory = tempfile.TemporaryDirectory(prefix='retuned-')
+            elif sys.platform.startswith('linux'):
+                target, target_options = 'linux-x64', {'cmake_args': self.cmake_args}
+                build_directory = nullcontext(work / 'randomizer')
             else:
                 headers = kit.parent / json.loads(kit.read_text())['json_include']
                 target, target_options = 'mac-arm64', {'json_headers': headers}
@@ -645,7 +648,7 @@ class RomSetup:
                         if build_log.is_file():
                             self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
                     raise
-                if sys.platform == 'win32':
+                if target in ('windows-x64', 'linux-x64'):
                     self.run([self.host, '--verify-title-plugin', result['module']])
                 retained = stage_runtime(result['manifest'], result['module'], store)
             active = work / 'randomizer-active.json'
@@ -876,7 +879,9 @@ def main():
             windows_x64 = sys.platform == 'win32' and setup.windows_tools is not None and (
                 json.loads((setup.windows_tools / 'toolchain-manifest.json').read_text())['abi']
                 == 'x86_64-llvm-mingw-ucrt-20261006')
-            if sys.platform == 'darwin' or windows_x64:
+            linux_x64 = (sys.platform.startswith('linux') and not hasattr(sys, 'getandroidapilevel')
+                         and platform.machine() == 'x86_64')
+            if sys.platform == 'darwin' or windows_x64 or linux_x64:
                 setup.randomizer_kit = args.kit.resolve()
         if args.check_kit:
             setup.preflight()

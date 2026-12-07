@@ -44,6 +44,8 @@ def title_target(config):
     target=config.get('target','mac-arm64')
     if target == 'windows-x64':
         return config['cmake_args'], 'triaevum_title_aot.dll'
+    if target == 'linux-x64':
+        return config['cmake_args'], 'triaevum_title_aot.so'
     if target=='mac-arm64':
         flags = ['-DCMAKE_OSX_ARCHITECTURES=arm64']
         if config.get('json_headers'):
