@@ -25,8 +25,9 @@ def install_randomizer_documents(activity):
     public boolean retunedImportRun(int slot){return retunedRuns!=null&&retunedRuns.chooseImport(slot);}
     public boolean retunedExportRun(int slot,byte[] bytes){return retunedRuns!=null&&retunedRuns.chooseExport(slot,bytes);}
     public String retunedTakeRunDocument(){return retunedRuns==null?"":retunedRuns.takeResult();}''')
-    replace(activity,'    private RandomizerDocuments retunedRuns;',
-            '    private RandomizerDocuments retunedRuns;\n    public boolean retunedLaunchRun(String arguments,int slot,boolean newGame){return RandomizerSession.queue(this,arguments,slot,newGame);}')
+    if 'public boolean retunedLaunchRun(' not in activity.read_text():
+        replace(activity,'    private RandomizerDocuments retunedRuns;',
+                '    private RandomizerDocuments retunedRuns;\n    public boolean retunedLaunchRun(String arguments,int slot,boolean newGame){return RandomizerSession.queue(this,arguments,slot,newGame);}')
     replace(activity, '    private RandomizerDocuments retunedRuns;',
             '''    private RandomizerDocuments retunedRuns;
     public boolean retunedPrepareRandomizer(String id) {
