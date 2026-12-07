@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: additional-platform-hosts
+  group: additional-platform-hosts-${{ github.ref }}-${{ inputs.platform }}
   cancel-in-progress: false
 jobs:
   apple-and-windows:
