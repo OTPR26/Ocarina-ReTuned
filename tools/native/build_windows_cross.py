@@ -22,6 +22,7 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--arch', choices=('x64', 'arm64'), required=True)
     parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--randomizer', action='store_true')
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error('--jobs must be positive')
@@ -74,6 +75,11 @@ set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "{chain}")
                    'tools/frontend/apply_frontend_port.py'):
         extra = ['--portable-windows'] if script.endswith('apply_desktop_port.py') else []
         run('python3', project / script, engine, *extra)
+    if args.randomizer:
+        source = work / 'randomizer-source'
+        run('python3', project / 'tools/randomizer/fetch_source.py', source)
+        run('python3', project / 'tools/randomizer/apply_translation.py', engine)
+        run('python3', project / 'tools/randomizer/apply_desktop_launcher.py', engine, '--source', source)
     run(vcpkg / 'vcpkg', 'install', '--triplet=' + triplet,
         '--host-triplet=arm64-osx', '--disable-metrics', *PACKAGES)
     run('python3', project / 'tools/native/fix_windows_fmt.py', vcpkg / 'installed' / triplet / 'include')

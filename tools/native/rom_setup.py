@@ -128,6 +128,19 @@ WINDOWS_COMPILER_TARGETS = {
 }
 
 
+def desktop_randomizer_target(windows_tools):
+    if sys.platform == 'win32' and windows_tools is not None:
+        compiler = json.loads((windows_tools / 'toolchain-manifest.json').read_text())
+        return {'x86_64': 'windows-x64', 'aarch64': 'windows-arm64'}.get(
+            WINDOWS_COMPILER_TARGETS.get(compiler['abi']))
+    if sys.platform.startswith('linux') and not hasattr(sys, 'getandroidapilevel'):
+        return {'x86_64': 'linux-x64', 'aarch64': 'linux-arm64',
+                'arm64': 'linux-arm64'}.get(platform.machine().lower())
+    if sys.platform == 'darwin':
+        return 'mac-arm64'
+    return None
+
+
 def portable_windows_environment(environment, tools):
     """Use only the app's compiler/build tools and Windows system executables."""
     root = Path(tools).resolve()
@@ -624,15 +637,16 @@ class RomSetup:
             from prepare_rom import build_title
             from stage_runtime import stage_runtime
             self.checkpoint('compiling', 'Preparing Randomizer…')
-            if sys.platform == 'win32':
-                target, target_options = 'windows-x64', {'cmake_args': self.cmake_args}
+            target = self.randomizer_target
+            if target.startswith('windows-'):
+                target_options = {'cmake_args': self.cmake_args}
                 build_directory = tempfile.TemporaryDirectory(prefix='retuned-')
-            elif sys.platform.startswith('linux'):
-                target, target_options = 'linux-x64', {'cmake_args': self.cmake_args}
+            elif target.startswith('linux-'):
+                target_options = {'cmake_args': self.cmake_args}
                 build_directory = nullcontext(work / 'randomizer')
             else:
                 headers = kit.parent / json.loads(kit.read_text())['json_include']
-                target, target_options = 'mac-arm64', {'json_headers': headers}
+                target_options = {'json_headers': headers}
                 build_directory = nullcontext(work / 'randomizer')
             store = profile_root / 'randomizer/runtime-store'
             # Windows tools can hit MAX_PATH when the build lives under the data directory.
@@ -648,7 +662,7 @@ class RomSetup:
                         if build_log.is_file():
                             self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
                     raise
-                if target in ('windows-x64', 'linux-x64'):
+                if target.startswith(('windows-', 'linux-')):
                     self.run([self.host, '--verify-title-plugin', result['module']])
                 retained = stage_runtime(result['manifest'], result['module'], store)
             active = work / 'randomizer-active.json'
@@ -876,13 +890,10 @@ def main():
         setup = RomSetup(**options, jobs=args.jobs, progress=progress,
             cancel=FileCancellation(args.cancel_file) if args.cancel_file else None)
         if args.kit and (args.kit.parent / 'randomizer/runtime.elf').is_file():
-            windows_x64 = sys.platform == 'win32' and setup.windows_tools is not None and (
-                json.loads((setup.windows_tools / 'toolchain-manifest.json').read_text())['abi']
-                == 'x86_64-llvm-mingw-ucrt-20261006')
-            linux_x64 = (sys.platform.startswith('linux') and not hasattr(sys, 'getandroidapilevel')
-                         and platform.machine() == 'x86_64')
-            if sys.platform == 'darwin' or windows_x64 or linux_x64:
+            target = desktop_randomizer_target(setup.windows_tools)
+            if target is not None:
                 setup.randomizer_kit = args.kit.resolve()
+                setup.randomizer_target = target
         if args.check_kit:
             setup.preflight()
             progress({'stage': 'checked', 'message': 'Local preparation tools are ready.'})

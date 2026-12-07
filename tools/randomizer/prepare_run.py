@@ -42,9 +42,9 @@ def write(path, value):
 
 def title_target(config):
     target=config.get('target','mac-arm64')
-    if target == 'windows-x64':
+    if target in ('windows-x64', 'windows-arm64'):
         return config['cmake_args'], 'triaevum_title_aot.dll'
-    if target == 'linux-x64':
+    if target in ('linux-x64', 'linux-arm64'):
         return config['cmake_args'], 'triaevum_title_aot.so'
     if target=='mac-arm64':
         flags = ['-DCMAKE_OSX_ARCHITECTURES=arm64']

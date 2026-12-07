@@ -145,12 +145,13 @@ def apple(platform, engine, work, out):
         profile.unlink()
 
 
-def windows(engine, work, out):
+def windows(engine, work, out, randomizer=False):
     llvm = next(fetch('llvm', work).glob('llvm-mingw-*'))
     vcpkg = ROOT / 'dependencies/vcpkg'
     run(vcpkg / 'bootstrap-vcpkg.sh', '-disableMetrics')
     run(sys.executable, ROOT / 'tools/native/build_windows_cross.py', '--arch', 'arm64',
-        '--engine', engine, '--llvm', llvm, '--vcpkg', vcpkg, '--work', work / 'windows', '--jobs', '3')
+        '--engine', engine, '--llvm', llvm, '--vcpkg', vcpkg, '--work', work / 'windows', '--jobs', '3',
+        *(['--randomizer'] if randomizer else []))
     from stage_desktop_host import binary_architecture, windows_dependency_notices
     from audit_neutral_shaders import verify
     build = work / 'windows/build'
@@ -256,7 +257,10 @@ def switch(engine, work, out):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('platform', choices=('ios', 'tvos', 'windows-arm64', 'switch'))
+    p.add_argument('--randomizer', action='store_true')
     args = p.parse_args()
+    if args.randomizer and args.platform != 'windows-arm64':
+        p.error('--randomizer is only supported for the Windows ARM64 host')
     sys.path.insert(0, str(ROOT / 'tools/native'))
     engine = ROOT / 'engine'
     revision = subprocess.check_output(['git', '-C', str(engine), 'rev-parse', 'HEAD'], text=True).strip()
@@ -268,7 +272,7 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     {'ios': lambda: apple('ios', engine, work, out),
      'tvos': lambda: apple('tvos', engine, work, out),
-     'windows-arm64': lambda: windows(engine, work, out),
+     'windows-arm64': lambda: windows(engine, work, out, args.randomizer),
      'switch': lambda: switch(engine, work, out)}[args.platform]()
     from runtime_notices import copy_runtime_donor_notices
     copy_runtime_donor_notices(engine, out / 'licenses')

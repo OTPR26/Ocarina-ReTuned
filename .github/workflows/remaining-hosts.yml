@@ -9,6 +9,10 @@ on:
         required: true
         default: ios
         options: [ios, tvos, windows-arm64, switch]
+      randomizer:
+        description: Include Randomizer in the Windows ARM64 candidate
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -65,7 +69,14 @@ jobs:
           restore-keys: additional-hosts-v1-${{ inputs.platform }}-
       - name: Build neutral components
         id: build
-        run: python tools/ci/build_remaining_hosts.py "$PLATFORM"
+        env:
+          INCLUDE_RANDOMIZER: ${{ inputs.randomizer && inputs.platform == 'windows-arm64' }}
+        run: |
+          if [ "$INCLUDE_RANDOMIZER" = true ]; then
+            python tools/ci/build_remaining_hosts.py "$PLATFORM" --randomizer
+          else
+            python tools/ci/build_remaining_hosts.py "$PLATFORM"
+          fi
       - name: Audit and archive components
         run: python tools/ci/archive_host_components.py "$PLATFORM"
       - uses: actions/upload-artifact@v7

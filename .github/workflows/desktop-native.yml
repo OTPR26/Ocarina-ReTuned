@@ -7,7 +7,7 @@ on:
         default: both
         options: [both, windows, linux, linux-arm64]
       randomizer:
-        description: Include Randomizer in the Linux x86_64 candidate
+        description: Include Randomizer in the Linux candidate
         type: boolean
         default: false
 permissions:
@@ -66,7 +66,7 @@ jobs:
           g++-14 -std=c++20 -fsanitize=address,undefined tests/texture_memory.cpp -o texture-memory-test
           ./texture-memory-test
       - name: Apply Randomizer launcher
-        if: inputs.randomizer && inputs.platform == 'linux'
+        if: inputs.randomizer
         run: |
           python3 tools/randomizer/fetch_source.py build/randomizer-source
           python3 tools/randomizer/apply_translation.py engine
@@ -95,7 +95,7 @@ jobs:
           g++-14 -std=c++20 -Ibuild/runtime/_deps/imgui-src tests/settings_navigation.cpp build/runtime/_deps/imgui-src/imgui.cpp build/runtime/_deps/imgui-src/imgui_draw.cpp build/runtime/_deps/imgui-src/imgui_widgets.cpp build/runtime/_deps/imgui-src/imgui_tables.cpp -o settings-navigation-test
           ./settings-navigation-test
       - name: Test Randomizer seed and save handling
-        if: inputs.randomizer && inputs.platform == 'linux'
+        if: inputs.randomizer
         run: |
           cmake --build build/runtime --parallel 3 --target generator-test run-catalog-test seed-activation-test run-launcher-test run-transfer-test document-transfer-test
           ctest --test-dir build/runtime/randomizer --output-on-failure --no-tests=error -R 'generator-isolation|randomizer-(run-catalog|seed-activation|run-launcher|run-transfer|document-transfer)'

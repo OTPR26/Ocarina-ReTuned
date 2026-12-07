@@ -15,6 +15,21 @@ spec.loader.exec_module(setup)
 
 
 class RomSetupTransactions(unittest.TestCase):
+    def test_randomizer_selects_the_matching_desktop_architecture(self):
+        manifest = self.root / 'toolchain-manifest.json'
+        with patch.object(setup.sys, 'platform', 'win32'):
+            for abi, expected in [('aarch64', 'windows-arm64'), ('x86_64', 'windows-x64')]:
+                with self.subTest(abi=abi):
+                    manifest.write_text(json.dumps({'abi': f'{abi}-llvm-mingw-ucrt-20261006'}))
+                    self.assertEqual(setup.desktop_randomizer_target(self.root), expected)
+            self.assertIsNone(setup.desktop_randomizer_target(None))
+        with patch.object(setup.sys, 'platform', 'linux'):
+            for machine, expected in [('aarch64', 'linux-arm64'), ('x86_64', 'linux-x64')]:
+                with self.subTest(machine=machine), patch.object(setup.platform, 'machine', return_value=machine):
+                    self.assertEqual(setup.desktop_randomizer_target(None), expected)
+            with patch.object(setup.sys, 'getandroidapilevel', create=True):
+                self.assertIsNone(setup.desktop_randomizer_target(None))
+
     def test_mac_finder_environment_discovers_tools_without_changing_parent(self):
         import os
         import shutil
