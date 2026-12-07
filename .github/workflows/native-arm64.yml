@@ -67,6 +67,15 @@ jobs:
           restore-keys: native-macos-arm64-v1-
       - name: Install native dependencies
         run: brew install ccache ninja cmake sdl2 glew libzip libpng nlohmann-json tinyxml2 spdlog libogg libvorbis opus opusfile shaderc molten-vk vulkan-loader vulkan-headers dylibbundler
+      - name: Stage audited macOS 15 dependencies
+        if: inputs.macos_runner == 'xcode-27'
+        run: |
+          mkdir -p build
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/OTPR26/Ocarina-ReTuned/releases/download/v0.8.1/Ocarina-ReTuned-0.8.1-Mac.zip \
+            -o build/macos-dependencies.zip
+          python3 tools/ci/macos_release_libraries.py stage build/macos-dependencies.zip build/macos-compat
+          ln -s macos-compat/Frameworks build/Frameworks
       - name: Apply macOS port fixes
         run: |
           python3 tools/native/apply_macos_port.py engine
@@ -95,7 +104,12 @@ jobs:
           ./numeric-probe
       - name: Configure neutral runtime
         run: |
-          cmake -S engine -B build/runtime -G Ninja \
+          compatibility=()
+          if [ -d build/macos-compat ]; then
+            launcher="python3;$GITHUB_WORKSPACE/tools/ci/macos_release_libraries.py;link;$GITHUB_WORKSPACE/build/Frameworks"
+            compatibility+=("-DCMAKE_CXX_LINKER_LAUNCHER=$launcher" "-DCMAKE_C_LINKER_LAUNCHER=$launcher")
+          fi
+          cmake -S engine -B build/runtime -G Ninja "${compatibility[@]}" \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
@@ -128,7 +142,13 @@ jobs:
           c++ -std=c++20 -Itools/frontend tests/ocarina_lifecycle.cpp -o build/ocarina-lifecycle-test
           build/ocarina-lifecycle-test
       - name: Bundle neutral prototype
-        run: python3 tools/native/package_macos.py --engine engine --build build/runtime --minimum-macos 15.0 --output artifacts/Ocarina-ReTuned-Native-macOS-arm64.zip
+        run: |
+          compatibility=()
+          if [ -d build/macos-compat ]; then
+            compatibility+=(--compatible-libraries build/macos-compat)
+          fi
+          python3 tools/native/package_macos.py --engine engine --build build/runtime --minimum-macos 15.0 \
+            --output artifacts/Ocarina-ReTuned-Native-macOS-arm64.zip "${compatibility[@]}"
       - uses: actions/upload-artifact@v7
         with:
           name: Ocarina-ReTuned-Native-macOS-arm64-${{ github.sha }}

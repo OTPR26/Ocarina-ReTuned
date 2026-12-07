@@ -17,7 +17,7 @@ def run(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
-def package(engine, build, output, identity="-", entitlements=None, profile=None, private_kit=None, minimum_macos='13.4'):
+def package(engine, build, output, identity="-", entitlements=None, profile=None, private_kit=None, minimum_macos='13.4', compatible_libraries=None):
     engine, build, output = Path(engine).resolve(), Path(build).resolve(), Path(output).resolve()
     version_tuple(minimum_macos)
     if output.exists():
@@ -54,43 +54,57 @@ def package(engine, build, output, identity="-", entitlements=None, profile=None
             directory.mkdir(parents=True, exist_ok=True)
         binary = macos / 'retuned-native'
         shutil.copy2(source, binary)
-        subprocess.run(['dylibbundler', '-od', '-b', '-x', str(binary), '-d', str(frameworks),
-                        '-p', '@executable_path/../Frameworks/', '-s', str(build)],
-                        check=True, input='quit\n', text=True, timeout=120)
-        # Homebrew SDL2 may be sdl2-compat, which loads SDL3 at runtime.
-        if b'libSDL3.dylib' in (frameworks / 'libSDL2-2.0.0.dylib').read_bytes():
-            sdl3 = Path(run('brew', '--prefix', 'sdl3')) / 'lib/libSDL3.dylib'
-            shutil.copy2(sdl3.resolve(), frameworks / 'libSDL3.dylib')
-            dependencies = run('otool', '-L', str(frameworks / 'libSDL3.dylib')).splitlines()[2:]
-            if any(not line.strip().split(' ')[0].startswith(('/System/', '/usr/lib/'))
-                   for line in dependencies):
-                raise ValueError('SDL3 has an unpackaged dependency')
-            subprocess.run(['install_name_tool', '-id', '@rpath/libSDL3.dylib',
-                            str(frameworks / 'libSDL3.dylib')], check=True)
-        vulkan = sorted(frameworks.glob('libvulkan.1.*.dylib'))
-        if len(vulkan) != 1:
-            raise ValueError('Expected one Vulkan loader.')
-        (frameworks / 'libvulkan.1.dylib').symlink_to(vulkan[0].name)
+        if compatible_libraries:
+            shutil.copytree(compatible_libraries / 'Frameworks', frameworks, dirs_exist_ok=True, symlinks=True)
+            shutil.copytree(compatible_libraries / 'vulkan', resources / 'vulkan')
+        else:
+            subprocess.run(['dylibbundler', '-od', '-b', '-x', str(binary), '-d', str(frameworks),
+                            '-p', '@executable_path/../Frameworks/', '-s', str(build)],
+                            check=True, input='quit\n', text=True, timeout=120)
+            # Homebrew SDL2 may be sdl2-compat, which loads SDL3 at runtime.
+            if b'libSDL3.dylib' in (frameworks / 'libSDL2-2.0.0.dylib').read_bytes():
+                sdl3 = Path(run('brew', '--prefix', 'sdl3')) / 'lib/libSDL3.dylib'
+                shutil.copy2(sdl3.resolve(), frameworks / 'libSDL3.dylib')
+                dependencies = run('otool', '-L', str(frameworks / 'libSDL3.dylib')).splitlines()[2:]
+                if any(not line.strip().split(' ')[0].startswith(('/System/', '/usr/lib/'))
+                       for line in dependencies):
+                    raise ValueError('SDL3 has an unpackaged dependency')
+                subprocess.run(['install_name_tool', '-id', '@rpath/libSDL3.dylib',
+                                str(frameworks / 'libSDL3.dylib')], check=True)
+            vulkan = sorted(frameworks.glob('libvulkan.1.*.dylib'))
+            if len(vulkan) != 1:
+                raise ValueError('Expected one Vulkan loader.')
+            (frameworks / 'libvulkan.1.dylib').symlink_to(vulkan[0].name)
+            molten = Path(run('brew', '--prefix', 'molten-vk'))
+            libraries = sorted(molten.rglob('libMoltenVK.dylib'))
+            if not libraries:
+                raise ValueError('Missing MoltenVK runtime.')
+            shutil.copy2(libraries[0], frameworks / 'libMoltenVK.dylib')
+            subprocess.run(['install_name_tool', '-id', '@rpath/libMoltenVK.dylib',
+                            str(frameworks / 'libMoltenVK.dylib')], check=True)
+            icd = resources / 'vulkan/icd.d'
+            icd.mkdir(parents=True)
+            manifests = sorted(molten.rglob('MoltenVK_icd.json'))
+            if not manifests:
+                raise ValueError('Missing MoltenVK driver manifest.')
+            driver = json.loads(manifests[0].read_text())
+            driver['ICD']['library_path'] = '../../../Frameworks/libMoltenVK.dylib'
+            (icd / 'MoltenVK_icd.json').write_text(json.dumps(driver, indent=2) + '\n')
         shutil.copy2(engine / 'runtime/triaevum_resources/gamecontrollerdb.txt', resources)
-        molten = Path(run('brew', '--prefix', 'molten-vk'))
-        libraries = sorted(molten.rglob('libMoltenVK.dylib'))
-        if not libraries:
-            raise ValueError('Missing MoltenVK runtime.')
-        shutil.copy2(libraries[0], frameworks / 'libMoltenVK.dylib')
-        subprocess.run(['install_name_tool', '-id', '@rpath/libMoltenVK.dylib',
-                        str(frameworks / 'libMoltenVK.dylib')], check=True)
-        icd = resources / 'vulkan/icd.d'
-        icd.mkdir(parents=True)
-        manifests = sorted(molten.rglob('MoltenVK_icd.json'))
-        if not manifests:
-            raise ValueError('Missing MoltenVK driver manifest.')
-        driver = json.loads(manifests[0].read_text())
-        driver['ICD']['library_path'] = '../../../Frameworks/libMoltenVK.dylib'
-        (icd / 'MoltenVK_icd.json').write_text(json.dumps(driver, indent=2) + '\n')
+        if compatible_libraries:
+            for path in (binary, *frameworks.glob('*.dylib')):
+                lines = run('otool', '-L', str(path)).splitlines()[1:]
+                for line in lines:
+                    library = line.strip().split(' (', 1)[0]
+                    if library.startswith(('/System/', '/usr/lib/')):
+                        continue
+                    if (not library.startswith(('@executable_path/../Frameworks/', '@rpath/', '@loader_path/'))
+                            or not (frameworks / Path(library).name).is_file()):
+                        raise ValueError(f'Unbundled macOS runtime dependency {library}')
         shutil.copy2(Path(__file__).resolve().parents[2]/'resources/icons/macos/OcarinaReTuned.icns', resources/'OcarinaReTuned.icns')
         metadata = {'CFBundleIconFile':'OcarinaReTuned.icns', 'CFBundleName': 'Ocarina ReTuned', 'CFBundleDisplayName': 'Ocarina ReTuned',
             'CFBundleExecutable': 'retuned-native', 'CFBundleIdentifier': 'io.github.otpr26.ocarinaretuned',
-            'CFBundlePackageType': 'APPL', 'CFBundleVersion': '25',
+            'CFBundlePackageType': 'APPL', 'CFBundleVersion': '28',
             'CFBundleShortVersionString': '0.9.0', 'NSHighResolutionCapable': True,
             'LSMinimumSystemVersion': minimum_macos}
         (contents / 'Info.plist').write_bytes(plistlib.dumps(metadata))
@@ -110,10 +124,13 @@ def package(engine, build, output, identity="-", entitlements=None, profile=None
         for license_name in ('LICENSE', 'LICENSE.md', 'LICENSE.txt'):
             if (engine / license_name).is_file():
                 shutil.copy2(engine / license_name, notices / license_name)
-        for formula, license_dir in (('sdl2', 'sdl2-compat'), ('sdl3', 'SDL3')):
-            prefix = Path(run('brew', '--prefix', formula))
-            license_file = prefix / 'share/licenses' / license_dir / 'LICENSE.txt'
-            shutil.copy2(license_file, notices / (formula + '-LICENSE.txt'))
+        if compatible_libraries:
+            shutil.copytree(compatible_libraries / 'licenses', notices, dirs_exist_ok=True)
+        else:
+            for formula, license_dir in (('sdl2', 'sdl2-compat'), ('sdl3', 'SDL3')):
+                prefix = Path(run('brew', '--prefix', formula))
+                license_file = prefix / 'share/licenses' / license_dir / 'LICENSE.txt'
+                shutil.copy2(license_file, notices / (formula + '-LICENSE.txt'))
         if private_kit is not None:
             shutil.copytree(private_kit, resources/'setup', symlinks=True,
                             ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
@@ -136,6 +153,10 @@ def package(engine, build, output, identity="-", entitlements=None, profile=None
                 subprocess.run(['codesign', '--force', '--sign', identity, *(signing+['--identifier','io.github.otpr26.ocarinaretuned'] if path==binary else []), str(path)], check=True)
         subprocess.run(['codesign', '--force', '--deep', '--sign', identity, *signing, str(app)], check=True)
         subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+        if compatible_libraries:
+            if b'0.9.0 Preview' not in binary.read_bytes():
+                raise ValueError('Packaged Mac runtime is missing the 0.9.0 version')
+            subprocess.run([str(binary), '--product-info'], check=True, cwd=contents)
         output.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['ditto', '-c', '-k', '--norsrc', '--noextattr', '--keepParent', str(app), str(output)], check=True)
 
@@ -150,5 +171,6 @@ if __name__ == '__main__':
     parser.add_argument('--profile',type=Path)
     parser.add_argument('--private-preparation-kit',type=Path)
     parser.add_argument('--minimum-macos',default='13.4')
+    parser.add_argument('--compatible-libraries', type=Path)
     args = parser.parse_args()
-    package(args.engine, args.build, args.output,args.identity,args.entitlements,args.profile,args.private_preparation_kit,args.minimum_macos)
+    package(args.engine, args.build, args.output,args.identity,args.entitlements,args.profile,args.private_preparation_kit,args.minimum_macos,args.compatible_libraries)
