@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 import errno
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import gc
 import importlib.util
@@ -475,11 +475,14 @@ class RomSetup:
         with installation_transaction(data_root) as (root, work):
             with (root / 'setup.log').open('w', encoding='utf-8') as log:
                 self.log = log
-                self.preflight()
-                self.cache = LocalCache(root / 'preparation-cache', limit=768 * 1024 * 1024)
-                self.source_cache = LocalCache(root / 'preparation-sources', limit=512 * 1024 * 1024)
-                self.input_cache = LocalCache(root / 'verified-inputs', limit=512 * 1024 * 1024)
-                return self._prepare(rom, root, work)
+                try:
+                    self.preflight()
+                    self.cache = LocalCache(root / 'preparation-cache', limit=768 * 1024 * 1024)
+                    self.source_cache = LocalCache(root / 'preparation-sources', limit=512 * 1024 * 1024)
+                    self.input_cache = LocalCache(root / 'verified-inputs', limit=512 * 1024 * 1024)
+                    return self._prepare(rom, root, work)
+                finally:
+                    self.log = None
 
     def _prepare(self, rom, root, work):
         engine = self.engine
@@ -623,16 +626,27 @@ class RomSetup:
             self.checkpoint('compiling', 'Preparing Randomizer…')
             if sys.platform == 'win32':
                 target, target_options = 'windows-x64', {'cmake_args': self.cmake_args}
+                build_directory = tempfile.TemporaryDirectory(prefix='retuned-')
             else:
                 headers = kit.parent / json.loads(kit.read_text())['json_include']
                 target, target_options = 'mac-arm64', {'json_headers': headers}
-            result = build_title(rom, kit, self, target, work / 'randomizer',
-                                 target_options, input_cache=self.input_cache if rom is None else None,
-                                 region=input_region)
-            if sys.platform == 'win32':
-                self.verify_title(Path(result['module']))
+                build_directory = nullcontext(work / 'randomizer')
             store = profile_root / 'randomizer/runtime-store'
-            retained = stage_runtime(result['manifest'], result['module'], store)
+            # Windows tools can hit MAX_PATH when the build lives under the data directory.
+            with build_directory as build_root:
+                build_root = Path(build_root)
+                try:
+                    result = build_title(rom, kit, self, target, build_root, target_options,
+                                         input_cache=self.input_cache if rom is None else None,
+                                         region=input_region)
+                except subprocess.CalledProcessError:
+                    if sys.platform == 'win32':
+                        for build_log in build_root.glob('artifacts/*/*/build-*/build.log'):
+                            self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
+                    raise
+                if sys.platform == 'win32':
+                    self.verify_title(Path(result['module']))
+                retained = stage_runtime(result['manifest'], result['module'], store)
             active = work / 'randomizer-active.json'
             write_json(active, {'runtime': Path(retained['manifest']).parent.name})
             os.replace(active, store / 'active.json')

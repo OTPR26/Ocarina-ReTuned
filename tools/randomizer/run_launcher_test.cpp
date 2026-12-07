@@ -8,10 +8,13 @@
 #include <fstream>
 #include <thread>
 #include <iostream>
+#include <source_location>
 using namespace RetunedRandomizer;
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
-void Check(bool b) { if (!b) throw std::runtime_error("Launcher check failed"); }
+void Check(bool b, std::source_location location = std::source_location::current()) {
+    if (!b) throw std::runtime_error("Launcher check failed at line " + std::to_string(location.line()));
+}
 std::string Hash(const std::string& bytes) {
     const char* hex = "0123456789abcdef"; std::string out;
     for (auto b : triaevum::module::detail::Sha256(std::span(
@@ -19,7 +22,9 @@ std::string Hash(const std::string& bytes) {
         out += hex[b >> 4]; out += hex[b & 15];
     } return out;
 }
-void Write(const fs::path& path, const std::string& text) { std::ofstream(path) << text; }
+void Write(const fs::path& path, const std::string& text) {
+    std::ofstream(path, std::ios::binary) << text;
+}
 std::optional<LaunchRequest> Finish(RunLauncher& launcher) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (launcher.Busy()) {

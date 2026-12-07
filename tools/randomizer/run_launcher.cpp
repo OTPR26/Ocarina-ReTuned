@@ -38,16 +38,18 @@ Identity Validate(const PreparedRun& prepared, bool development) {
                 proof.at("extended_save_size")};
     if (id.seed.size() != 64 || id.runtime.size() != 64 || id.extended != 1244)
         throw std::runtime_error("Unsupported randomizer runtime identity or save ABI");
-    auto code = std::filesystem::path(manifest.at("source").at("code_bin_path").get<std::string>());
+    auto code = std::filesystem::u8path(manifest.at("source").at("code_bin_path").get<std::string>());
     if (code.is_relative()) code = prepared.manifest.parent_path() / code;
     if (Hash(Read(code, 32 * 1024 * 1024)) != id.runtime)
         throw std::runtime_error("Prepared randomizer image has changed");
     // The preparation adapter must provide the module from this image's build.
     // Check its recorded digest as well as the image, rather than trusting a path.
     const auto framework = prepared.module.parent_path();
+    auto sidecar = prepared.module;
+    sidecar += ".randomizer.json";
     const auto bindingPath = framework.extension() == ".framework"
         ? framework.parent_path().parent_path() / "PrivateGame/randomizer-framework.json"
-        : std::filesystem::path(prepared.module.string() + ".randomizer.json");
+        : sidecar;
     const auto binding = nlohmann::json::parse(Read(bindingPath, 16384));
     const bool shared=proof.contains("seed_layout");
     const bool matching=shared
@@ -107,13 +109,15 @@ PreparedRun BindSeedToRuntime(const PreparedRun& installed, const std::string& s
     // Relocate every source dependency, including the executable header.
     for(auto& [key,value]:manifest["source"].items()) {
         if(!key.ends_with("_path"))continue;
-        auto path=std::filesystem::path(value.get<std::string>());
+        auto path=std::filesystem::u8path(value.get<std::string>());
         if(path.is_relative())path=installed.manifest.parent_path()/path;
-        value=std::filesystem::absolute(path).lexically_normal().string();
+        const auto utf8=std::filesystem::absolute(path).lexically_normal().u8string();
+        value=std::string(utf8.begin(),utf8.end());
     }
     proof["seed_sha256"]=hash;proof["seed_file"]="seed.json";
     std::filesystem::create_directories(destination.parent_path());
-    const auto staging=destination.string()+".pending";
+    auto staging=destination;
+    staging+=".pending";
     if(!std::filesystem::create_directory(staging))
         throw std::runtime_error("Randomizer run preparation is already pending");
     try {
@@ -122,9 +126,9 @@ PreparedRun BindSeedToRuntime(const PreparedRun& installed, const std::string& s
             out.exceptions(std::ios::badbit|std::ios::failbit);
             out.write(bytes.data(),bytes.size());out.close();
         };
-        write(std::filesystem::path(staging)/"seed.json",seed);
-        write(std::filesystem::path(staging)/"process-manifest.json",manifest.dump(2));
-        Validate({std::filesystem::path(staging)/"process-manifest.json",result.module},development);
+        write(staging/"seed.json",seed);
+        write(staging/"process-manifest.json",manifest.dump(2));
+        Validate({staging/"process-manifest.json",result.module},development);
         std::filesystem::rename(staging,destination);
     } catch(...) {std::filesystem::remove_all(staging);throw;}
     return result;
