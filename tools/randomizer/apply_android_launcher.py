@@ -30,6 +30,21 @@ def install(engine, source, *, private_test=False):
     text=replace(text,'  if (hdFontsLoaded) {','  if(std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT")) blockEntryHooks.push_back(kFileSelectUpdate);\n  if (hdFontsLoaded) {')
     setup.write_text(text)
     install_session_continue(engine)
+    process = engine / BASE / 'oot3d_native_a32_process.cpp'
+    text = process.read_text()
+    fault = '        return Fault(\n            exit, transitions,\n            "native A32 dispatch exited unexpectedly: kind=" +'
+    diagnostic = '''#if defined(__ANDROID__)
+        if (exit.kind == oot3d::recomp::a32::ExitKind::MemoryFault) {
+            const auto &guest = CurrentThreadState();
+            std::fprintf(stderr, "Guest memory fault: pc=%08X lr=%08X address=%08X r0=%08X r1=%08X r2=%08X\\n",
+                         static_cast<unsigned>(exit.pc), static_cast<unsigned>(guest.r[14]),
+                         static_cast<unsigned>(exit.detail), static_cast<unsigned>(guest.r[0]),
+                         static_cast<unsigned>(guest.r[1]), static_cast<unsigned>(guest.r[2]));
+        }
+#endif
+'''
+    if diagnostic not in text:
+        process.write_text(replace(text, fault, diagnostic + fault))
     from apply_android_session import install as install_session
     install_session(engine)
     from apply_legacy_hud_anchor import install as install_anchor

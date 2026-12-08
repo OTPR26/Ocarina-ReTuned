@@ -119,8 +119,9 @@ jobs:
           # its bytes stable so a Mac packaging fix cannot force Android setup.
           git fetch --no-tags --depth=1 origin c6a450c95fae5183b95fa1b53e0d9038bb448e77
           git show FETCH_HEAD:tools/native/package_macos.py > tools/native/package_macos.py
+          git show FETCH_HEAD:tools/native/prepare_android_app.py > tools/native/prepare_android_app.py
           python tools/ci/stage_android_preparation.py --engine engine --base-apk base.apk --capstone capstone.tar.gz --guest-patch guest-patch/android
-          git restore tools/native/package_macos.py
+          git restore tools/native/package_macos.py tools/native/prepare_android_app.py
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
