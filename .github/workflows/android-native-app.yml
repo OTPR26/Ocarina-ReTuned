@@ -108,12 +108,7 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 \
             https://files.pythonhosted.org/packages/d5/b0/1f126035a4cbc6f488b97e4bd57a46a28b6ba29ca8b938cbda840601a18a/capstone-5.0.6.tar.gz \
             -o capstone.tar.gz
-          python tools/native/apply_android_port.py engine
-          python tools/reframed/apply_native_port.py engine
-          python tools/reframed/apply_renderer_port.py engine
-          python tools/native/apply_audio_port.py engine
-          python tools/frontend/apply_frontend_port.py engine
-          python tools/native/prepare_android_app.py engine
+          bash tools/ci/prepare_android_engine.sh engine
           (cd guest-patch && sha256sum -c SHA256SUMS)
           # The published Android kit included this unused Mac packager. Keep
           # its bytes stable so a Mac packaging fix cannot force Android setup.
@@ -135,6 +130,10 @@ jobs:
             -PtriaevumSdlSource="$GITHUB_WORKSPACE/sdl" \
             -PtriaevumNativeStage="$GITHUB_WORKSPACE/stage/Ocarina-ReTuned-Native-Android"
           python tools/native/android_runtime.py engine/ports/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          dexdump=$(find "$ANDROID_HOME/build-tools" -name dexdump -type f | sort -V | tail -1)
+          test -x "$dexdump"
+          python tools/ci/audit_android_apk.py engine/ports/android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            --baseline base.apk --dexdump "$dexdump"
           mkdir -p artifacts
           cp engine/ports/android/app/build/outputs/apk/release/app-release-unsigned.apk artifacts/Ocarina-ReTuned-Native-Android-arm64-unsigned.apk
           python - <<'PY'

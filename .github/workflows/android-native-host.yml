@@ -40,14 +40,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;29.0.14206865'
       - name: Apply Android port fixes
         run: |
-          python tools/native/apply_android_port.py engine
-          python tools/reframed/apply_native_port.py engine
-          python tools/reframed/apply_renderer_port.py engine
-          python tools/native/apply_audio_port.py engine
-          python tools/frontend/apply_frontend_port.py engine
-          python tools/native/prepare_android_app.py engine
-          python tools/native/android/apply_dual_screen_probe.py engine
-          PYTHONPATH=tools/native:tools/reframed:tools/frontend python -c 'from pathlib import Path; from apply_mobile_frontend import apply; apply(Path("engine"))'
+          bash tools/ci/prepare_android_engine.sh engine
           python tools/randomizer/fetch_source.py build/randomizer-source
           python tools/randomizer/apply_android_launcher.py engine --source build/randomizer-source
       - name: Check packed integer vertex inputs
