@@ -57,6 +57,22 @@ inline void DrawRandomizerSlots(float inset) {
     if (!menu.SlotsVisible || !menu.Available()) return;
     if (ImGui::BeginChild("Randomizer games", {-inset, -ImGui::GetFontSize()*2-inset}, ImGuiChildFlags_NavFlattened)) {
         ImGui::SeparatorText("Randomizer");
+        if (menu.Busy) {
+            ImGui::SetScrollY(0);
+            ImGui::TextWrapped("%s", menu.Status.empty() ? "Preparing Randomizer…" : menu.Status.c_str());
+            const float progress = menu.PreparationPercent >= 0
+                ? static_cast<float>(menu.PreparationPercent) / 100.f
+                : -static_cast<float>(ImGui::GetTime() + 1.0);
+            const char* overlay = nullptr;
+#ifdef __ANDROID__
+            if (menu.PreparationPercent < 0) overlay = "0%";
+#endif
+            ImGui::ProgressBar(progress, {-1.f, 0.f}, overlay);
+            ImGui::EndChild();
+            return;
+        }
+        if (!menu.Status.empty()) ImGui::TextWrapped("%s", menu.Status.c_str());
+        if (!menu.TransferStatus.empty()) ImGui::TextWrapped("%s", menu.TransferStatus.c_str());
         for (unsigned i = 0; i < menu.Slots.size(); ++i) {
             const auto& slot = menu.Slots[i];
             ImGui::PushID(static_cast<int>(i));
@@ -84,8 +100,6 @@ inline void DrawRandomizerSlots(float inset) {
             } else ImGui::TextWrapped("%s", slot.Message.c_str());
             ImGui::PopID();
         }
-        if (!menu.Status.empty()) ImGui::TextWrapped("%s", menu.Status.c_str());
-    if (!menu.TransferStatus.empty()) ImGui::TextWrapped("%s", menu.TransferStatus.c_str());
         ImGui::Separator();
         ImGui::BeginDisabled(menu.Busy || menu.TransferBusy);
         if (ImGui::Button("Randomizer settings")) {

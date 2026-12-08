@@ -19,6 +19,20 @@ public final class PreparationProgress {
         int fraction = total > 0 ? (int)(100.0 * Math.min(Math.max(0, completed), total) / total) : 0;
         return index * 100 + fraction;
     }
+    static int randomizerPercent(String stage, long completed, long total) {
+        double fraction = total > 0 ? (double)Math.min(Math.max(0, completed), total) / total : 0;
+        switch (stage) {
+            case "tools": return 0;
+            case "checking": return 2;
+            case "patching": return 5;
+            case "translating": return 10;
+            case "generating": return 20 + (int)(fraction * 15);
+            case "compiling": return 35 + (int)(fraction * 60);
+            case "verifying": return 97;
+            case "complete": return 100;
+            default: return -1;
+        }
+    }
     static String step(String stage) {
         int index = index(stage);
         return index < 0 ? ("complete".equals(stage) ? "Preparation complete" : "")

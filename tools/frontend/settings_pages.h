@@ -15,10 +15,10 @@ inline constexpr std::array SettingsCategories{
  SettingsCategory{SettingsPage::Cheats,"Cheats","Optional resource cheats and inventory amounts."},
  SettingsCategory{SettingsPage::Mods,"Models","Player appearance and imported models."},
  SettingsCategory{SettingsPage::Randomizer,"Randomizer","Set up a new randomized adventure and view your current seed."},
- SettingsCategory{SettingsPage::About,"About","About Ocarina ReTuned and its contributors."},
  SettingsCategory{SettingsPage::SaveStates,"Save states","Manage save states."},
  SettingsCategory{SettingsPage::Advanced,"Advanced","Additional rendering options."},
- SettingsCategory{SettingsPage::SaveFiles,"Saves","Import, export, and choose a save folder."}
+ SettingsCategory{SettingsPage::SaveFiles,"Saves","Import, export, and choose a save folder."},
+ SettingsCategory{SettingsPage::About,"About",""}
 };
 inline constexpr bool CategoryVisible(SettingsPage page,bool mobile,bool touch,bool randomizer=false) {
  if(page==SettingsPage::Randomizer)return randomizer;

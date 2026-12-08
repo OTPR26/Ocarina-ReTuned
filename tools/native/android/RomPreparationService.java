@@ -91,10 +91,11 @@ public final class RomPreparationService extends Service {
         return seed.isFile() && seed.length() > 0 && seed.length() <= 8 * 1024 * 1024 ? job : null;
     }
 
-    private static void writeRandomizerStatus(File job, String stage, String message) {
+    private static void writeRandomizerStatus(File job, String stage, String message, long completed, long total) {
         try {
             AtomicFile file = new AtomicFile(new File(job, "status.json"));
             byte[] bytes = new JSONObject().put("stage", stage).put("message", message)
+                .put("percent", PreparationProgress.randomizerPercent(stage, completed, total))
                 .put("worker_pid", android.os.Process.myPid())
                 .toString().getBytes(StandardCharsets.UTF_8);
             FileOutputStream output = file.startWrite();
@@ -111,7 +112,7 @@ public final class RomPreparationService extends Service {
 
     public synchronized void progressDetailed(String stage, String message, long completed, long total) {
         if (randomizerJob != null) {
-            writeRandomizerStatus(randomizerJob, stage, message);
+            writeRandomizerStatus(randomizerJob, stage, message, completed, total);
             return;
         }
         long now = System.currentTimeMillis();

@@ -22,7 +22,7 @@ final class PreparationKit {
         if (file.exists() && !file.delete()) throw new IOException("Cannot remove interrupted preparation tools");
     }
 
-    static File install(Context context) throws Exception {
+    private static JSONObject metadata(Context context) throws Exception {
         JSONObject metadata;
         try (InputStream input = context.getAssets().open("retuned/preparation-kit.json")) {
             ByteArrayOutputStream text = new ByteArrayOutputStream();
@@ -39,6 +39,16 @@ final class PreparationKit {
             throw new IOException("Unsupported preparation tools");
         String expected = metadata.getString("sha256");
         if (!expected.matches("[0-9a-f]{64}")) throw new IOException("Invalid tools checksum");
+        return metadata;
+    }
+
+    static boolean includesRandomizer(Context context) throws Exception {
+        return metadata(context).optBoolean("randomizer");
+    }
+
+    static File install(Context context) throws Exception {
+        JSONObject metadata = metadata(context);
+        String expected = metadata.getString("sha256");
         long maximum = metadata.getLong("unpacked_bytes");
         if (maximum < 1 || maximum > 1073741824L) throw new IOException("Invalid tools size");
         File parent = new File(context.getFilesDir(), "preparation-tools");

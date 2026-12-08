@@ -14,10 +14,10 @@ int main(){
  for(const auto& category:SettingsCategories)if(CategoryVisible(category.Page,true,true))mobile.push_back(category.Label);
  const std::vector<std::string_view> expected{"General","Controls","Touch","Graphics","Audio","HUD","Quality of life",
  "Cheats", "Models",
- "About"
 #ifdef __ANDROID__
- ,"Saves"
+ "Saves",
 #endif
+ "About"
  };
  assert(mobile==expected);
  for(size_t i=0;i<SettingsCategories.size();++i)for(size_t j=i+1;j<SettingsCategories.size();++j){
@@ -28,10 +28,10 @@ int main(){
  for(const auto& category:SettingsCategories)if(CategoryVisible(category.Page,true,false))television.push_back(category.Label);
  assert((television==std::vector<std::string_view>{"General","Controls","Graphics","Audio","HUD","Quality of life",
  "Cheats", "Models",
- "About"
 #ifdef __ANDROID__
- ,"Saves"
+ "Saves",
 #endif
+ "About"
  }));
  assert(!CategoryVisible(SettingsPage::Touch,true,false));
  assert(CategoryVisible(SettingsPage::SaveStates,false,false));

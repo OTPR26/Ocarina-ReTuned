@@ -6,6 +6,7 @@ import android.system.Os;
 import android.util.AtomicFile;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import org.json.*;
 
 /** One-use handoff; native-launch.json always remains the normal game profile. */
@@ -48,6 +49,37 @@ final class RandomizerSession {
             if(arg.length()>8192 || arg.indexOf('\0')>=0)throw new JSONException("Invalid game argument");
         }
     }
+
+    private static void restoreRuntimeConfig(Activity activity, File config) throws Exception {
+        if (config.isFile() || !PreparationKit.includesRandomizer(activity)) return;
+        File profileRoot = activity.getExternalFilesDir(null);
+        if (profileRoot == null) return;
+        File profile = new File(profileRoot, "native-launch.json");
+        if (!profile.isFile() || profile.length() > 1024 * 1024) return;
+        JSONObject normal = new JSONObject(new String(Files.readAllBytes(profile.toPath()), StandardCharsets.UTF_8));
+        JSONArray normalArguments = normal.getJSONArray("arguments");
+        validate(normalArguments);
+        String region = normal.getString("native_input_region");
+        File directory = root(activity);
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Could not create the Randomizer directory");
+        JSONObject settings = new JSONObject()
+            .put("app_data", new File(directory, "data").getAbsolutePath())
+            .put("artifacts", new File(directory, "artifacts").getAbsolutePath())
+            .put("runtime_store", new File(directory, "runtime-store").getAbsolutePath())
+            .put("device_preparation", true)
+            .put("normal_arguments", normalArguments)
+            .put("input_region", region);
+        AtomicFile file = new AtomicFile(config);
+        FileOutputStream output = file.startWrite();
+        try {
+            output.write(settings.toString().getBytes(StandardCharsets.UTF_8));
+            file.finishWrite(output);
+        } catch (IOException error) {
+            file.failWrite(output);
+            throw error;
+        }
+    }
+
     static synchronized String[] arguments(Activity activity) {
         if(resolved)return arguments;
         resolved=true;
@@ -55,6 +87,8 @@ final class RandomizerSession {
             for(String name:new String[]{"RETUNED_RANDOMIZER_ACTIVE_SLOT","RETUNED_RANDOMIZER_NEW_GAME",
                     "RETUNED_RANDOMIZER_CONTINUE","RETUNED_RANDOMIZER_START_NORMAL","RETUNED_RANDOMIZER_LAUNCHER"})Os.unsetenv(name);
             File config=new File(root(activity),"runtime.json");
+            try { restoreRuntimeConfig(activity, config); }
+            catch (Exception error) { android.util.Log.w("ReTunedRandomizer", "Could not restore the Randomizer launcher", error); }
             if(config.isFile())Os.setenv("RETUNED_RANDOMIZER_LAUNCHER",config.getAbsolutePath(),true);
             AtomicFile pending=pending(activity);
             if(!pending.getBaseFile().isFile() && !new File(pending.getBaseFile().getPath()+".bak").isFile())return null;

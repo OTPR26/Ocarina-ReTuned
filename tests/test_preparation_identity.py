@@ -26,12 +26,14 @@ class PreparationIdentityTests(unittest.TestCase):
             with zipfile.ZipFile(bundle, 'w') as archive:
                 archive.writestr('tool.py', b'original')
             first = stamp_android(root, root, root)
+            self.assertFalse(json.loads(manifest.read_text())['randomizer'])
             with zipfile.ZipFile(bundle, 'a') as archive:
-                archive.writestr('updated.py', b'new tools')
+                archive.writestr('randomizer/runtime.elf', b'new tools')
             self.assertNotEqual(first, stamp_android(root, root, root))
             metadata = json.loads(manifest.read_text())
             self.assertEqual(metadata['unpacked_bytes'], 17)
             self.assertEqual(metadata['sha256'], hashlib.sha256(bundle.read_bytes()).hexdigest())
+            self.assertTrue(metadata['randomizer'])
 
     def test_repacked_inputs_match_but_game_and_compiler_changes_invalidate(self):
         with tempfile.TemporaryDirectory() as temporary:

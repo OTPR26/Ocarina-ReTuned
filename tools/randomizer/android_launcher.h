@@ -15,6 +15,7 @@ inline bool AndroidLaunch(const std::vector<std::string>& arguments,int slot,boo
 }
 struct AndroidLauncher {
     nlohmann::json config;
+    std::atomic<int> preparationPercent{-1};
     NativeLauncher launcher;
     static nlohmann::json Read(const std::filesystem::path& path) {
         if(std::filesystem::is_symlink(path) || std::filesystem::file_size(path)>65536)
@@ -48,8 +49,8 @@ struct AndroidLauncher {
 #endif
         {},config.value("runtime_store", (path.parent_path() / "runtime-store").string()),
         config.value("device_preparation", false) ? RunLauncher::Prepare(
-            [root = path.parent_path()](const auto& seed, const auto& progress) {
-                return PrepareAndroidRun(root, seed, progress);
+            [this, root = path.parent_path()](const auto& seed, const auto& progress) {
+                return PrepareAndroidRun(root, seed, progress, preparationPercent);
             }) : RunLauncher::Prepare{}) {
         auto& menu=RetunedFrontend::RandomizerMenu;
         if(const char* slot=std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT")) {
@@ -77,7 +78,10 @@ inline void TickAndroidLauncher() {
     if(failed)return;
     try {
         if(!host)host=std::make_unique<AndroidLauncher>(path);
+        auto& menu = RetunedFrontend::RandomizerMenu;
         host->launcher.Poll();
+        if (!menu.Busy) host->preparationPercent = -1;
+        menu.PreparationPercent = host->preparationPercent.load();
     }catch(const std::exception& error){failed=true;RetunedFrontend::RandomizerMenu.Status=error.what();SDL_Log("Randomizer startup: %s",error.what());}
 }
 }

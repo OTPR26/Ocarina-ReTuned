@@ -31,10 +31,11 @@ inline bool StartAndroidPreparation(const std::string& id) {
 }
 
 inline PreparedRun PrepareAndroidRun(const std::filesystem::path& root, const std::string& seed,
-                                     const RunLauncher::Progress& progress) {
+                                     const RunLauncher::Progress& progress, std::atomic<int>& percent) {
     namespace fs = std::filesystem;
     using namespace std::chrono_literals;
     using Clock = std::chrono::steady_clock;
+    percent = 0;
     std::random_device random;
     std::string id;
     for (int i = 0; i < 32; ++i) id += "0123456789abcdef"[random() & 15];
@@ -63,6 +64,8 @@ inline PreparedRun PrepareAndroidRun(const std::filesystem::path& root, const st
                 if (!state.is_discarded()) {
                     const auto stage = state.at("stage").get<std::string>();
                     message = state.at("message").get<std::string>();
+                    const int measured = state.value("percent", -1);
+                    if (measured >= 0 && measured <= 100 && measured > percent.load()) percent = measured;
                     finished = stage == "complete" || stage == "error" || stage == "cancelled";
                     if (stage == "complete") {
                         progress(message);

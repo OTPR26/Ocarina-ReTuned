@@ -30,6 +30,8 @@ def prepare(kit_path, native_directory, rom_path, internal_root, userdata_root,
     from rom_setup import FileCancellation, SetupCancelled
 
     def progress(event):
+        if event['stage'] == 'complete':
+            return
         callback.progressDetailed(event['stage'], event['message'],
                                   event.get('completed', -1), event.get('total', -1))
 
@@ -43,6 +45,7 @@ def prepare(kit_path, native_directory, rom_path, internal_root, userdata_root,
             profile_root=userdata_root, preparation_identity=preparation_identity)
         worker.prepare(rom_path or None, internal_root)
         register_randomizer(kit, Path(internal_root), Path(userdata_root))
+        callback.progress('complete', 'Setup complete. Your game is ready.')
         return True
     except SetupCancelled:
         callback.progress('cancelled', 'Setup cancelled. Your ROM and saves are unchanged.')

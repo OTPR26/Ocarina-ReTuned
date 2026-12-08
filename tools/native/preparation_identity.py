@@ -56,6 +56,7 @@ def stamp_android(assets, compiler_directory, runtime_directory):
         metadata['sha256'] = stream_hash(stream)
     with zipfile.ZipFile(assets / 'preparation-kit.zip') as bundle:
         metadata['unpacked_bytes'] = sum(entry.file_size for entry in bundle.infolist())
+        metadata['randomizer'] = 'randomizer/runtime.elf' in bundle.namelist()
     metadata['preparation_identity'] = identity
     path.write_text(json.dumps(metadata, sort_keys=True) + '\n')
     return identity

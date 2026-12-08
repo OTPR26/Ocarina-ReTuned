@@ -25,6 +25,7 @@ struct RandomizerMenuState {
     std::array<RandomizerSlotView, 3> Slots{};
     std::array<char, 129> SeedInput{};
     bool Busy = false;
+    int PreparationPercent = -1;
     bool TransferBusy = false;
     std::string TransferStatus;
     bool SlotsVisible = false;

@@ -35,7 +35,7 @@ void GraphicsSettingsPanel::Draw() {
         ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark),"%s",category.Label);
         ImGui::SetWindowFontScale(1.f);
         if(RetunedFrontend::InterfaceHeadingFont)ImGui::PopFont();
-        ImGui::TextWrapped("%s",category.Description);
+        if(*category.Description)ImGui::TextWrapped("%s",category.Description);
     }
     ImGui::Separator();ImGui::Spacing();
     auto drawTabs=[&](const char* label){for(const auto& tab:SnapshotPanelTabs())if(std::string_view(tab->Label())==label){ImGui::PushID(tab->Label());tab->Draw();ImGui::PopID();}};
@@ -178,10 +178,10 @@ void GraphicsSettingsPanel::Draw() {
 #endif
         break;
       case SettingsPage::About:
-        ImGui::TextUnformatted("Ocarina ReTuned");ImGui::TextDisabled("0.6.6 Preview");
-        ImGui::Spacing();ImGui::TextWrapped("Ocarina of Time 3D with the Reframed single-screen HUD.");
-        ImGui::SeparatorText("Contributors");
-        ImGui::TextWrapped("Upstream engine credits: TriAevum by coccofresco. Uses libultraship, SDL, Dear ImGui and MoltenVK on Apple devices. Interface fonts: Fira Sans, Fira Sans Condensed, and Alegreya SC (SIL Open Font License).");
+        ImGui::TextUnformatted("Ocarina ReTuned");
+        ImGui::TextDisabled("%s", RetunedFrontend::PreviewVersion);
+        ImGui::Spacing();
+        ImGui::TextWrapped("Based on TriAevum by coccofresco.");
         break;
       case SettingsPage::SaveStates:drawTabs("Save states");break;
       case SettingsPage::SaveFiles:
