@@ -7,6 +7,18 @@ from apply_common_port import apply as common
 
 REVISION = '17218b0cfdb944645bb5cde5249f313dca7e53ce'
 
+def apply_linux_title_link(root):
+    path = Path(root) / 'CMake/oot3d/game.cmake'
+    source = path.read_text()
+    link = '\n            target_link_libraries(oot3d_native_game PRIVATE triaevum_title_aot_stub)'
+    before = '        if(NOT APPLE)' + link
+    after = '        if(NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")' + link
+    if after not in source:
+        if source.count(before) != 1:
+            raise ValueError('Linux title module link context changed')
+        path.write_text(source.replace(before, after))
+
+
 def apply_windows_link_options(root):
     """Use MSVC linker switches only with the MSVC-compatible driver."""
     path = Path(root) / 'CMake/oot3d/game.cmake'
@@ -31,6 +43,7 @@ def apply(root, portable_windows=False):
     if actual != REVISION:
         raise ValueError('Unexpected runtime revision')
     common(root)
+    apply_linux_title_link(root)
     apply_windows_link_options(root)
     # A cross-build runs the dependency manager on the build machine.
     automate = root / 'CMake/automate-vcpkg.cmake'

@@ -1,6 +1,11 @@
 name: Linux preparation compiler check
 on:
   workflow_dispatch:
+    inputs:
+      stage_startup_hotfix:
+        description: Stage and test repaired Preview 0.9.0 packages
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -43,6 +48,49 @@ jobs:
         run: |
           jobs=$(PYTHONPATH=tools/native python3 -c 'from rom_setup import default_preparation_jobs; print(default_preparation_jobs())')
           sudo python3 tools/native/test_linux_compiler_isolated.py --already-staged --jobs "$jobs" --package "input/Ocarina-ReTuned-Linux-$ARCH" --report "reports/compiler-$ARCH.json"
+      - name: Stage and verify startup hotfix
+        if: inputs.stage_startup_hotfix
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends patchelf libgl1 libvulkan1 libxss1 libpulse0 libdecor-0-0
+          architecture="$ARCH"
+          if [ "$ARCH" = ARM64 ]; then architecture=arm64; fi
+          python3 tools/ci/stage_linux_startup_hotfix.py --architecture "$architecture" --package "input/Ocarina-ReTuned-Linux-$ARCH"
+          mkdir -p packages
+          tar -C input -czf "packages/Ocarina-ReTuned-0.9.0-Linux-$ARCH.tar.gz" "Ocarina-ReTuned-Linux-$ARCH"
+          PYTHONPATH=tools/native python3 - <<'PY'
+          import hashlib, json, os, tarfile
+          from pathlib import Path
+          from audit_release_assets import audit
+          arch = os.environ['ARCH']
+          name = f'Ocarina-ReTuned-0.9.0-Linux-{arch}.tar.gz'
+          original, hotfix = Path('input') / name, Path('packages') / name
+          def files(path):
+              with tarfile.open(path) as archive:
+                  return {entry.name: (entry.type, entry.mode, entry.linkname,
+                          hashlib.file_digest(archive.extractfile(entry), 'sha256').hexdigest()
+                          if entry.isfile() else None) for entry in archive}
+          before, after = files(original), files(hotfix)
+          assert before.keys() == after.keys()
+          changed = {key for key in before if before[key] != after[key]}
+          assert changed == {f'Ocarina-ReTuned-Linux-{arch}/{file}' for file in
+                             ('OcarinaReTuned', 'package-manifest.json')}
+          old_audit, new_audit = audit([original]), audit([hotfix])
+          assert old_audit['findings'] == new_audit['findings']
+          Path(f'reports/payload-{arch}.json').write_text(json.dumps({
+              'baseline_payload_matches': True, 'changed_files': sorted(changed),
+              'audit': new_audit}, indent=2) + '\n')
+          PY
+          (cd packages && sha256sum ./*.tar.gz > "SHA256-$ARCH.txt")
+      - uses: actions/upload-artifact@v7
+        if: inputs.stage_startup_hotfix
+        with:
+          name: Linux-Startup-Hotfix-${{ matrix.arch }}-${{ github.sha }}
+          path: packages/*
+          if-no-files-found: error
+          retention-days: 3
       - uses: actions/upload-artifact@v7
         with:
           name: Linux-Compiler-Check-${{ matrix.arch }}-${{ github.sha }}

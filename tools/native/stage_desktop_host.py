@@ -197,8 +197,12 @@ def stage(platform, engine, build, output, windows_triplet='x64-windows-static')
         root.mkdir()
         executable = root / ('OcarinaReTuned.exe' if platform == 'windows' else 'OcarinaReTuned')
         shutil.copy2(runtime, executable)
-        shutil.copy2(stub, root / stub.name)
-        pending = [runtime, stub]
+        pending = [runtime]
+        if platform == 'windows':
+            shutil.copy2(stub, root / stub.name)
+            pending.append(stub)
+        elif stub.name in run('patchelf', '--print-needed', str(executable)).splitlines():
+            raise ValueError('Linux host must start before the title module has been prepared')
         copied = {runtime.name.lower(), stub.name.lower()}
         dependency_sources = []
         if platform == 'linux':
