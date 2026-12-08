@@ -27,9 +27,38 @@ def install(engine, source, *, private_test=False):
         text=replace(text,marker,'  RetunedRandomizer::BindProofProfileIfPresent(hostConfig, launch.A32ProcessManifestPath);\n'+marker)
     mount='  picaMemoryRegions = BuildPicaMemoryRegions(*manifest);'
     text=replace(text,mount,'  RetunedRandomizer::ActivateProofSeedIfPresent(process.Memory(), launch.A32ProcessManifestPath);\n'+mount)
-    text=replace(text,'  if (hdFontsLoaded) {','  if(std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT")) blockEntryHooks.push_back(kFileSelectUpdate);\n  if (hdFontsLoaded) {')
+    text = replace(text, '  if (hdFontsLoaded) {', '''  if (std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT")) {
+    blockEntryHooks.push_back(kFileSelectUpdate);
+    blockEntryHooks.push_back(kRandomizerVertexUpload);
+    wholeAotObservableExitBlocks.push_back(kRandomizerVertexUpload);
+  }
+  if (hdFontsLoaded) {''')
     setup.write_text(text)
     install_session_continue(engine)
+    shared = engine / BASE / 'oot3d_native_a32_window_shared.h'
+    file_select = 'inline constexpr uint32_t kFileSelectUpdate = 0x0042F9A8U;'
+    shared.write_text(replace(shared.read_text(), file_select, file_select + '''
+inline constexpr uint32_t kRandomizerVertexUpload = 0x002D159CU;
+inline constexpr uint32_t kRandomizerVertexUploadReturn = 0x002D15C8U;'''))
+    policy = engine / BASE / 'oot3d_native_a32_projection_policy.cpp'
+    policy.write_text(replace(policy.read_text(),
+        '      questDrawExit()) {', '''      questDrawExit() &&
+      [&] {
+        if (pc != kRandomizerVertexUpload) return true;
+        uint32_t destination = 0;
+        return memory.Read32(state.r[4] + 4U, &destination) && destination == 0;
+      }()) {'''))
+    dispatch = engine / BASE / 'oot3d_native_a32_candidate_dispatch.cpp'
+    dispatch.write_text(replace(dispatch.read_text(),
+        '  dispatch.ObservedExitPc.reset();', '''  dispatch.ObservedExitPc.reset();
+  if (observedExit && pc == kRandomizerVertexUpload) {
+    // This upload has no destination buffer. Return before copying or marking it dirty.
+    state.r[15] = kRandomizerVertexUploadReturn;
+    *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[15],
+               oot3d::recomp::a32::FallbackReason::None, pc};
+    if (blocksConsumed) *blocksConsumed = 1U;
+    return true;
+  }'''))
     process = engine / BASE / 'oot3d_native_a32_process.cpp'
     text = process.read_text()
     fault = '        return Fault(\n            exit, transitions,\n            "native A32 dispatch exited unexpectedly: kind=" +'
