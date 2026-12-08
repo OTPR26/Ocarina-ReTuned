@@ -54,7 +54,7 @@ def prepare(kit_path, native_directory, rom_path, internal_root, userdata_root,
     return False
 
 
-def prepare_randomizer(kit_path, native_directory, root_path, job_path, callback):
+def prepare_randomizer(kit_path, native_directory, root_path, job_path, preparation_identity, callback):
     sys.dont_write_bytecode = True
     kit = Path(kit_path)
     root, job = Path(root_path), Path(job_path)
@@ -76,14 +76,14 @@ def prepare_randomizer(kit_path, native_directory, root_path, job_path, callback
         compiler=native / 'libretuned_clang.so', linker=native / 'libretuned_lld.so',
         runtime_library=native / 'libc++_shared.so',
         cancel=FileCancellation(job / 'cancel'),
-        preparation_identity=kit.name,
+        preparation_identity=preparation_identity,
         progress=lambda event: callback.progressDetailed(
             event['stage'], event['message'], event.get('completed', -1), event.get('total', -1)))
     if packaged:
         from preparation_cache import LocalCache, fingerprint
         from prepare_rom import prepare as prepare_base
         region = config['input_region']
-        image = root / 'inputs' / fingerprint([kit.name, region])
+        image = root / 'inputs' / fingerprint([preparation_identity, region])
         if not image.exists():
             worker.checkpoint('patching', 'Preparing the Randomizer from your verified game inputs…')
             prepare_base(None, worker.engine, worker.elf, worker.ips, kit / 'native-ui.zip', image,

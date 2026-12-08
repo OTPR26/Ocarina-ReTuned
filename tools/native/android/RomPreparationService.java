@@ -152,7 +152,8 @@ public final class RomPreparationService extends Service {
             if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
             Python.getInstance().getModule("retuned_setup_entry").callAttr("prepare_randomizer",
                 kit.getAbsolutePath(), getApplicationInfo().nativeLibraryDir,
-                new File(getFilesDir(), "randomizer").getAbsolutePath(), job.getAbsolutePath(), this);
+                new File(getFilesDir(), "randomizer").getAbsolutePath(), job.getAbsolutePath(),
+                PreparationUpdate.expected(this), this);
             progress("complete", "Randomizer is ready.");
         } catch (Exception error) {
             android.util.Log.e("ReTunedSetup", "Local randomizer preparation failed", error);

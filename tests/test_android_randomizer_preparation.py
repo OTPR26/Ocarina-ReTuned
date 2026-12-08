@@ -1,4 +1,5 @@
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -52,3 +53,43 @@ class AndroidRandomizerPreparationTests(unittest.TestCase):
                 self.assertTrue(setup.prepare(
                     str(kit), temporary, '', str(root / 'native-data'), str(profile), '', 'fixture', callback))
             self.assertEqual(stages, ['complete'])
+
+    def test_ui_only_toolkit_repack_reuses_randomizer_inputs(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            randomizer = root / 'randomizer'
+            randomizer.mkdir()
+            (randomizer / 'runtime.json').write_text('{"input_region":"usa"}')
+            first, repacked = root / 'first.zip-hash', root / 'new.zip-hash'
+            for kit in (first, repacked):
+                (kit / 'randomizer').mkdir(parents=True)
+                (kit / 'randomizer/runtime.elf').touch()
+            images, keys = [], []
+
+            def prepare_image(rom, engine, elf, ips, ui, image, **kwargs):
+                images.append(image)
+                image.mkdir(parents=True)
+
+            def prepare_run(config, seed, *, android_setup):
+                keys.append((config['image'], android_setup.preparation_identity))
+                return {'manifest': 'manifest', 'module': 'module'}
+
+            modules = {
+                'rom_preparation': SimpleNamespace(AndroidRomSetup=lambda **kw: SimpleNamespace(
+                    **kw, checkpoint=lambda *args: None)),
+                'rom_setup': SimpleNamespace(FileCancellation=lambda path: None, write_json=lambda *args: None),
+                'prepare_run': SimpleNamespace(prepare=prepare_run),
+                'stage_runtime': SimpleNamespace(stage_runtime=lambda *args, **kw: {}),
+                'prepare_rom': SimpleNamespace(prepare=prepare_image),
+                'preparation_cache': SimpleNamespace(LocalCache=lambda path: None, fingerprint=lambda parts:
+                    hashlib.sha256(json.dumps(parts).encode()).hexdigest()),
+            }
+            callback = SimpleNamespace(progressDetailed=lambda *args: None)
+            with patch.dict(sys.modules, modules), patch.object(sys, 'path', sys.path.copy()), \
+                    patch.object(sys, 'dont_write_bytecode'), patch.dict(setup.os.environ):
+                for kit, content in ((first, 'a' * 64), (repacked, 'a' * 64), (repacked, 'b' * 64)):
+                    setup.prepare_randomizer(str(kit), temporary, str(randomizer), temporary, content, callback)
+
+            self.assertEqual(len(images), 2)
+            self.assertEqual(keys[0], keys[1])
+            self.assertNotEqual(keys[1], keys[2])

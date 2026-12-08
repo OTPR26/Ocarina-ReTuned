@@ -66,7 +66,9 @@ jobs:
           assert r['conclusion'] == 'success'
           assert r['path'] == '.github/workflows/android-native-host.yml'
           packaging_only = {'.github/workflows/android-native-app.yml', '.github/workflows/native-arm64.yml',
-                            'tools/native/android/RomPreparationService.java'}
+                            'tools/native/android/RomPreparationService.java',
+                            'tools/native/android/retuned_setup_entry.py',
+                            'tests/test_android_randomizer_preparation.py'}
           allowed = packaging_only | {'.github/workflows/remaining-hosts.yml',
                      'tools/ci/stage_android_preparation.py', 'tools/reframed/guest/native-overlay.patch'}
           assert set(open('host-changes.txt').read().splitlines()) <= allowed
