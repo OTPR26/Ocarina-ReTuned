@@ -109,9 +109,9 @@ def compile_module(config, work, generated, run, android_setup=None):
     return module
 
 
-def prepare(config, seed_path, *, android_setup=None, environment=None):
+def prepare(config, seed_path, *, android_setup=None, desktop_setup=None, environment=None):
     if android_setup is None:
-        return _prepare(config, seed_path, environment=environment)
+        return _prepare(config, seed_path, desktop_setup=desktop_setup, environment=environment)
     if config.get('target') != 'android-arm64':
         raise ValueError('On-device preparation requires the Android target')
     engine = Path(config['engine']).resolve()
@@ -144,7 +144,7 @@ def prepare(config, seed_path, *, android_setup=None, environment=None):
         sys.path[:] = original_path
 
 
-def _prepare(config, seed_path, android_setup=None, toolkit_identity=None, *, environment=None):
+def _prepare(config, seed_path, android_setup=None, toolkit_identity=None, *, desktop_setup=None, environment=None):
     seed_path = seed_path.resolve()
     identity = digest(seed_path)
     if android_setup is None:
@@ -186,7 +186,9 @@ def _prepare(config, seed_path, android_setup=None, toolkit_identity=None, *, en
             env.update(DEVKITPRO=str(sdk), DEVKITA64=str(sdk/'devkitA64'))
         def run(args, stage):
             with preparation_log(work / 'build.log', android_setup) as log:
-                if android_setup is None:
+                if desktop_setup is not None:
+                    desktop_setup.run(args, cwd=PROJECT, log=log)
+                elif android_setup is None:
                     print(stage, flush=True)
                     try:
                         subprocess.run([str(arg) for arg in args], stdout=log, stderr=subprocess.STDOUT,

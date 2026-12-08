@@ -67,7 +67,10 @@ def build_title(rom, kit, setup, target, work, target_options, *, input_cache=No
                   jobs=setup.jobs, artifacts=work/'artifacts', **target_options)
     if target.startswith('windows-'):
         config['build_directory'] = work / 'build'
-    result = compile_title(config, inputs['bootstrap.json'], environment=setup.environment)
+    if target.startswith('linux-'):
+        result = compile_title(config, inputs['bootstrap.json'], desktop_setup=setup)
+    else:
+        result = compile_title(config, inputs['bootstrap.json'], environment=setup.environment)
     manifest = json.loads(Path(result['manifest']).read_text())
     if not verified_game_image(manifest):
         raise ValueError('Prepared Randomizer title does not match the verified game image')

@@ -11,7 +11,7 @@ import tempfile
 from stage_linux_compiler import stage
 
 
-def validate(package, report):
+def validate(package, report, *, already_staged=False, jobs=2):
     chroot = shutil.which('chroot')
     if not chroot:
         raise RuntimeError('The isolated compiler check requires chroot')
@@ -50,14 +50,15 @@ def validate(package, report):
             print(result.stdout, end='', flush=True)
             if check: result.check_returncode()
             return result
-        original = run(['/package with spaces/build-tools/toolchain/bin/ar', '--version'], False)
-        assert original.returncode != 0 and 'libbfd' in original.stdout, original.stdout
-        receipts = root / 'packages.json'
-        receipts.write_text(json.dumps(manifest['packages']))
-        fixed = root / 'fixed'
-        stage(old / 'sysroot', fixed, manifest['architecture'], receipts)
-        shutil.rmtree(bundle / 'toolchain')
-        fixed.rename(bundle / 'toolchain')
+        if not already_staged:
+            original = run(['/package with spaces/build-tools/toolchain/bin/ar', '--version'], False)
+            assert original.returncode != 0 and 'libbfd' in original.stdout, original.stdout
+            receipts = root / 'packages.json'
+            receipts.write_text(json.dumps(manifest['packages']))
+            fixed = root / 'fixed'
+            stage(old / 'sysroot', fixed, manifest['architecture'], receipts)
+            shutil.rmtree(bundle / 'toolchain')
+            fixed.rename(bundle / 'toolchain')
         source = root / 'source'
         source.mkdir()
         (source / 'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.20)
@@ -83,10 +84,11 @@ target_link_libraries(check PRIVATE plugin)
             run([prefix + '/cmake/bin/cmake', '-S', '/source', '-B', build, '-G', 'Ninja',
                  '-DCMAKE_CXX_COMPILER=' + prefix + '/toolchain/bin/c++',
                  '-DCMAKE_MAKE_PROGRAM=' + prefix + '/ninja/ninja'])
-            run([prefix + '/cmake/bin/cmake', '--build', build, '--parallel', '2'])
+            run([prefix + '/cmake/bin/cmake', '--build', build, '--parallel', str(jobs)])
             run([build + '/check'])
         Path(report).write_text(json.dumps({'status': 'PASS', 'architecture': manifest['architecture'],
-            'original_failure_reproduced': True, 'relocated_static_shared_and_executable': True,
+            'original_failure_reproduced': not already_staged, 'relocated_static_shared_and_executable': True,
+            'compiler_jobs': jobs,
             'system_libraries': sorted(dependencies)}, indent=2) + '\n')
 
 
@@ -94,5 +96,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
+    parser.add_argument('--already-staged', action='store_true', help='Check the distributed tools without rebuilding them')
+    parser.add_argument('--jobs', type=int, choices=range(1, 9), default=2)
     args = parser.parse_args()
-    validate(args.package, args.report)
+    validate(args.package, args.report, already_staged=args.already_staged, jobs=args.jobs)

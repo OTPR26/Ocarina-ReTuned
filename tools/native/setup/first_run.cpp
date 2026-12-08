@@ -375,6 +375,7 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
             const char* stages[]={"checking","extracting","normalizing","assets","patching","translating","compiling","verifying","activating"};
             for(int i=0;i<9;++i)if(stage==stages[i])preparationStep=i+1;
             if(stage=="generating")preparationStep=6;
+            if(stage=="randomizer")preparationStep=8;
         }catch(...){} }
         if(finished.exchange(false)){running=false;if(worker.joinable())worker.join();success=result==0&&std::filesystem::is_regular_file(profile)&&(requiredIdentity.empty()||PreparedIdentityMatches(profile,requiredIdentity));if(success)close=true;else if(status.empty())status="Setup did not finish. Your existing files are unchanged.";}
         ImGui_ImplOpenGL3_NewFrame();ImGui_ImplSDL2_NewFrame();ImGui::NewFrame();

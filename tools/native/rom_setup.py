@@ -141,6 +141,22 @@ def desktop_randomizer_target(windows_tools):
     return None
 
 
+def default_preparation_jobs():
+    if not sys.platform.startswith('linux') or hasattr(sys, 'getandroidapilevel'):
+        return 2
+    try:
+        cores = len(os.sched_getaffinity(0))
+        for line in Path('/proc/meminfo').read_text().splitlines():
+            if line.startswith('MemAvailable:'):
+                available_kib = int(line.split()[1])
+                reserve_kib = 2 * 1024 ** 2
+                per_job_kib = 3 * 1024 ** 2
+                return max(1, min(8, cores, (available_kib - reserve_kib) // per_job_kib))
+    except (OSError, ValueError, IndexError, AttributeError):
+        pass
+    return 2
+
+
 def portable_windows_environment(environment, tools):
     """Use only the app's compiler/build tools and Windows system executables."""
     root = Path(tools).resolve()
@@ -384,10 +400,10 @@ class RomSetup:
             raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
         self.progress({'stage': stage, 'message': message})
 
-    def run(self, command, cwd=None):
+    def run(self, command, cwd=None, *, log=None):
         if self.cancel.is_set():
             raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
-        with subprocess.Popen(list(map(str, command)), cwd=cwd, stdout=self.log,
+        with subprocess.Popen(list(map(str, command)), cwd=cwd, stdout=self.log if log is None else log,
                               stderr=subprocess.STDOUT, env=self.environment, start_new_session=os.name != 'nt') as process:
             while process.poll() is None:
                 observer = getattr(self, 'observe_process', None)
@@ -638,7 +654,7 @@ class RomSetup:
             sys.path.insert(0, str(PROJECT / 'tools/randomizer'))
             from prepare_rom import build_title
             from stage_runtime import stage_runtime
-            self.checkpoint('compiling', 'Preparing Randomizer…')
+            self.checkpoint('randomizer', 'Preparing Randomizer…')
             target = self.randomizer_target
             if target.startswith('windows-'):
                 target_options = {'cmake_args': self.cmake_args}
@@ -848,7 +864,7 @@ def main():
         parser.add_argument('--' + field, type=Path)
     parser.add_argument('--readelf', default='arm-none-eabi-readelf')
     parser.add_argument('--cmake-arg', action='append', default=[])
-    parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--jobs', type=int, default=None)
     parser.add_argument('--progress-file', type=Path)
     parser.add_argument('--cancel-file', type=Path)
     args = parser.parse_args()
@@ -889,7 +905,7 @@ def main():
             elf=args.elf, host=args.host, readelf=args.readelf, cmake_args=args.cmake_arg)
         if any(options[name] is None for name in ('engine', 'ips', 'elf', 'host')):
             raise SetupError('The local preparation kit is incomplete.')
-        setup = RomSetup(**options, jobs=args.jobs, progress=progress,
+        setup = RomSetup(**options, jobs=default_preparation_jobs() if args.jobs is None else args.jobs, progress=progress,
             cancel=FileCancellation(args.cancel_file) if args.cancel_file else None)
         if args.kit and (args.kit.parent / 'randomizer/runtime.elf').is_file():
             target = desktop_randomizer_target(setup.windows_tools)
@@ -901,6 +917,9 @@ def main():
             progress({'stage': 'checked', 'message': 'Local preparation tools are ready.'})
         else:
             setup.prepare(args.rom, args.data_root)
+    except SetupCancelled as error:
+        progress({'stage': 'cancelled', 'message': str(error)})
+        return 1
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         progress({'stage': 'error', 'message': storage_error_message(error, args.data_root or tempfile.gettempdir())})
         return 1

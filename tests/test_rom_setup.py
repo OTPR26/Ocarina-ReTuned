@@ -2,6 +2,7 @@ import importlib.util
 import errno
 import json
 from pathlib import Path
+import sys
 import tempfile
 import threading
 import unittest
@@ -15,6 +16,33 @@ spec.loader.exec_module(setup)
 
 
 class RomSetupTransactions(unittest.TestCase):
+    def test_linux_parallelism_accounts_for_available_memory_and_cpu_affinity(self):
+        gib_in_kib = 1024 ** 2
+        with patch.object(setup.sys, 'platform', 'linux'), \
+                patch.object(setup.os, 'sched_getaffinity', return_value=set(range(8)), create=True):
+            for gib, jobs in ((2, 1), (8, 2), (20, 6), (64, 8)):
+                with self.subTest(gib=gib), patch.object(Path, 'read_text',
+                        return_value=f'MemAvailable: {gib * gib_in_kib} kB\n'):
+                    self.assertEqual(setup.default_preparation_jobs(), jobs)
+
+    def test_randomizer_compiler_can_be_cancelled_while_running(self):
+        if sys.platform == 'win32':
+            self.skipTest('Linux subprocess cancellation')
+        cancel = threading.Event()
+        compiler = setup.RomSetup(engine=self.root, ips=self.root, elf=self.root, host=self.root, cancel=cancel)
+        timer = threading.Timer(0.5, cancel.set)
+        with (self.root / 'randomizer-build.log').open('w') as log:
+            timer.start()
+            try:
+                with self.assertRaises(setup.SetupCancelled):
+                    compiler.run([sys.executable, '-u', '-c',
+                                  'import time; print("compiling"); time.sleep(30)'],
+                                 cwd=self.root, log=log)
+            finally:
+                timer.cancel()
+                timer.join()
+        self.assertEqual((self.root / 'randomizer-build.log').read_text().strip(), 'compiling')
+
     def test_randomizer_selects_the_matching_desktop_architecture(self):
         manifest = self.root / 'toolchain-manifest.json'
         with patch.object(setup.sys, 'platform', 'win32'):
