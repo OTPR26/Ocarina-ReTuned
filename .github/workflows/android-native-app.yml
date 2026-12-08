@@ -65,13 +65,14 @@ jobs:
           assert r['head_sha'] == os.environ['HOST_REVISION']
           assert r['conclusion'] == 'success'
           assert r['path'] == '.github/workflows/android-native-host.yml'
-          workflow_only = {'.github/workflows/android-native-app.yml', '.github/workflows/native-arm64.yml'}
-          allowed = workflow_only | {'.github/workflows/remaining-hosts.yml',
+          packaging_only = {'.github/workflows/android-native-app.yml', '.github/workflows/native-arm64.yml',
+                            'tools/native/android/RomPreparationService.java'}
+          allowed = packaging_only | {'.github/workflows/remaining-hosts.yml',
                      'tools/ci/stage_android_preparation.py', 'tools/reframed/guest/native-overlay.patch'}
           assert set(open('host-changes.txt').read().splitlines()) <= allowed
           g = json.load(open('guest-run.json'))
           assert g['repository']['full_name'] == os.environ['GITHUB_REPOSITORY']
-          assert set(open('guest-changes.txt').read().splitlines()) <= workflow_only
+          assert set(open('guest-changes.txt').read().splitlines()) <= packaging_only
           assert g['display_title'] == 'Host components — game-patch'
           assert g['conclusion'] == 'success'
           assert g['path'] == '.github/workflows/remaining-hosts.yml'

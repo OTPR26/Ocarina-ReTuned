@@ -47,7 +47,7 @@ public final class RomPreparationService extends Service {
         lifecycle.removeCallbacks(shutdown);
         if (!running.compareAndSet(false, true)) {
             if (job != null && !job.equals(randomizerJob))
-                writeRandomizerStatus(job, "error", "Another preparation is already running.");
+                writeRandomizerStatus(job, "error", "Another preparation is already running.", -1, -1);
             return START_NOT_STICKY;
         }
         randomizerJob = job;
