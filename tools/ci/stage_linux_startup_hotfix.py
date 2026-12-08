@@ -1,11 +1,13 @@
 """Repair the loader dependency in a checksum-verified Linux Preview package."""
 import argparse
+from copy import copy
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'native'))
@@ -45,9 +47,33 @@ def stage(package, architecture):
     print('Clean Linux startup verified for', architecture)
 
 
+def repack(original, output, package):
+    changed = {f'{package.name}/{name}': package / name
+               for name in ('OcarinaReTuned', 'package-manifest.json')}
+    with tarfile.open(original, 'r:gz') as source, tarfile.open(output, 'w:gz', compresslevel=6) as archive:
+        for entry in source:
+            replacement = changed.pop(entry.name, None)
+            if replacement is not None:
+                entry = copy(entry)
+                entry.size = replacement.stat().st_size
+                with replacement.open('rb') as stream:
+                    archive.addfile(entry, stream)
+            elif entry.isfile():
+                with source.extractfile(entry) as stream:
+                    archive.addfile(entry, stream)
+            else:
+                archive.addfile(entry)
+    if changed:
+        raise ValueError('Missing hotfix files in the published package')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--architecture', choices=('x86_64', 'arm64'), required=True)
+    parser.add_argument('--original', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    stage(args.package.resolve(), args.architecture)
+    package = args.package.resolve()
+    stage(package, args.architecture)
+    repack(args.original, args.output, package)

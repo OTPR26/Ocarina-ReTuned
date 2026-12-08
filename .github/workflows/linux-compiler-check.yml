@@ -57,9 +57,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends patchelf libgl1 libvulkan1 libxss1 libpulse0 libdecor-0-0
           architecture="$ARCH"
           if [ "$ARCH" = ARM64 ]; then architecture=arm64; fi
-          python3 tools/ci/stage_linux_startup_hotfix.py --architecture "$architecture" --package "input/Ocarina-ReTuned-Linux-$ARCH"
           mkdir -p packages
-          tar -C input -czf "packages/Ocarina-ReTuned-0.9.0-Linux-$ARCH.tar.gz" "Ocarina-ReTuned-Linux-$ARCH"
+          archive="Ocarina-ReTuned-0.9.0-Linux-$ARCH.tar.gz"
+          python3 tools/ci/stage_linux_startup_hotfix.py --architecture "$architecture" \
+            --package "input/Ocarina-ReTuned-Linux-$ARCH" --original "input/$archive" --output "packages/$archive"
           PYTHONPATH=tools/native python3 - <<'PY'
           import hashlib, json, os, tarfile
           from pathlib import Path
@@ -73,10 +74,10 @@ jobs:
                           hashlib.file_digest(archive.extractfile(entry), 'sha256').hexdigest()
                           if entry.isfile() else None) for entry in archive}
           before, after = files(original), files(hotfix)
-          assert before.keys() == after.keys()
+          assert before.keys() == after.keys(), 'Package member list changed'
           changed = {key for key in before if before[key] != after[key]}
           assert changed == {f'Ocarina-ReTuned-Linux-{arch}/{file}' for file in
-                             ('OcarinaReTuned', 'package-manifest.json')}
+                             ('OcarinaReTuned', 'package-manifest.json')}, f'Unexpected changed files: {sorted(changed)}'
           old_audit, new_audit = audit([original]), audit([hotfix])
           assert old_audit['findings'] == new_audit['findings']
           Path(f'reports/payload-{arch}.json').write_text(json.dumps({
