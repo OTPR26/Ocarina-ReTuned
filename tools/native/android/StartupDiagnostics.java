@@ -97,8 +97,16 @@ public final class StartupDiagnostics extends Application {
         if (!failure.isEmpty() && p.getLong("java_session", -1) == previous)
             failure += "\n" + p.getString("java_failure", "");
         android.content.SharedPreferences.Editor edit = p.edit().putLong("session", System.currentTimeMillis())
+            .putBoolean("startup_reached", false)
             .remove("active_driver").remove("native_stage").remove("native_history").remove("runtime_vulkan").remove("vulkan_candidates");
         if (!failure.isEmpty()) edit.putString("failure", failure).putBoolean("pending", true);
+        String previousFailure = failure.isEmpty() ? p.getString("failure", "") : failure;
+        boolean legacyGameplayFailure = previousFailure.contains("Last native stage: first frame processing")
+            || previousFailure.contains("Java failure at first frame processing");
+        if ((!failure.isEmpty() || p.getBoolean("pending", false)) &&
+                !p.getBoolean("startup_reached", false) && !legacyGameplayFailure) {
+            edit.putBoolean("recovery_attempted", true);
+        }
         edit.commit();
         Thread.UncaughtExceptionHandler previousHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
@@ -138,7 +146,7 @@ public final class StartupDiagnostics extends Application {
     }
     static boolean startupNotice(Context context) {
         android.content.SharedPreferences p = prefs(context);
-        p.edit().putBoolean("recovery_attempted", false).commit();
+        p.edit().putBoolean("recovery_attempted", false).putBoolean("startup_reached", true).commit();
         return p.getBoolean("notice", false);
     }
     static void dismissNotice(Context context) {

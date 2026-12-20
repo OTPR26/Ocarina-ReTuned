@@ -67,6 +67,7 @@ jobs:
           assert r['path'] == '.github/workflows/android-native-host.yml'
           packaging_only = {'.github/workflows/android-native-app.yml', '.github/workflows/native-arm64.yml',
                             'tools/native/android/RomPreparationService.java',
+                            'tools/native/android/StartupDiagnostics.java',
                             'tools/native/android/retuned_setup_entry.py',
                             'tests/test_android_randomizer_preparation.py'}
           allowed = packaging_only | {'.github/workflows/remaining-hosts.yml',
