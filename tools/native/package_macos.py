@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -17,9 +18,18 @@ def run(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
+def frontend_version(header):
+    match = re.search(r'PreviewVersion\[\]\s*=\s*"(\d+\.\d+\.\d+) Preview"',
+                      Path(header).read_text())
+    if not match:
+        raise ValueError('Cannot determine the frontend version')
+    return match.group(1)
+
+
 def package(engine, build, output, identity="-", entitlements=None, profile=None, private_kit=None, minimum_macos='13.4', compatible_libraries=None):
     engine, build, output = Path(engine).resolve(), Path(build).resolve(), Path(output).resolve()
     version_tuple(minimum_macos)
+    version = frontend_version(Path(__file__).resolve().parents[1] / 'frontend/frontend_state.h')
     if output.exists():
         raise ValueError('Refusing to overwrite an existing package.')
     if entitlements and (identity == "-" or not profile):
@@ -104,8 +114,8 @@ def package(engine, build, output, identity="-", entitlements=None, profile=None
         shutil.copy2(Path(__file__).resolve().parents[2]/'resources/icons/macos/OcarinaReTuned.icns', resources/'OcarinaReTuned.icns')
         metadata = {'CFBundleIconFile':'OcarinaReTuned.icns', 'CFBundleName': 'Ocarina ReTuned', 'CFBundleDisplayName': 'Ocarina ReTuned',
             'CFBundleExecutable': 'retuned-native', 'CFBundleIdentifier': 'io.github.otpr26.ocarinaretuned',
-            'CFBundlePackageType': 'APPL', 'CFBundleVersion': '28',
-            'CFBundleShortVersionString': '0.9.0', 'NSHighResolutionCapable': True,
+            'CFBundlePackageType': 'APPL', 'CFBundleVersion': '30',
+            'CFBundleShortVersionString': version, 'NSHighResolutionCapable': True,
             'LSMinimumSystemVersion': minimum_macos}
         (contents / 'Info.plist').write_bytes(plistlib.dumps(metadata))
         notices = resources / 'licenses'
@@ -154,8 +164,8 @@ def package(engine, build, output, identity="-", entitlements=None, profile=None
         subprocess.run(['codesign', '--force', '--deep', '--sign', identity, *signing, str(app)], check=True)
         subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
         if compatible_libraries:
-            if b'0.9.0 Preview' not in binary.read_bytes():
-                raise ValueError('Packaged Mac runtime is missing the 0.9.0 version')
+            if (version + ' Preview').encode() not in binary.read_bytes():
+                raise ValueError(f'Packaged Mac runtime is missing the {version} version')
             subprocess.run([str(binary), '--product-info'], check=True, cwd=contents)
         output.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['ditto', '-c', '-k', '--norsrc', '--noextattr', '--keepParent', str(app), str(output)], check=True)
