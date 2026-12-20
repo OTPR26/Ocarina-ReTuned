@@ -151,6 +151,17 @@ def apply(engine):
     bootstrap=engine/'tools/oot3d/native_game_runtime/oot3d_native_game_bootstrap.cpp'
     edit(bootstrap,'launch.Host.ApplicationName = "TriAevum \\xE2\\x80\\x94 Echoes of Time";',
          'launch.Host.ApplicationName = "Ocarina ReTuned";')
+    edit(bootstrap, '    const auto timingContract =',
+         '''#if defined(__ANDROID__)
+    // Existing prepared games request native 30 Hz without interpolation.
+    // Allow the Graphics frame-rate setting to control visual interpolation.
+    if (launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed &&
+        launch.GameplayTiming == Oot3dNativeGame::GameplayTimingMode::Native30NoInterpolation &&
+        !disableVisualInterpolationExplicit && !simulationRateExplicit) {
+        launch.GameplayTiming = Oot3dNativeGame::GameplayTimingMode::Native30Interpolated;
+    }
+#endif
+    const auto timingContract =''')
     import sys
     sys.path.insert(0,str(source.parents[1]/"tools/native/apple"))
     from apply_save_sync import apply as apply_save_sync
