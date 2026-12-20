@@ -3,6 +3,7 @@
 #import <TargetConditionals.h>
 #include <SDL.h>
 #include "fast/oot3d/retuned_render_resolution.h"
+#include "fast/oot3d/retuned_startup_report.h"
 #ifndef __IOS__
 #error Apple mobile host must use the same iOS platform definition as the renderer
 #endif
@@ -113,6 +114,7 @@ static int RunPreparedAppleGame() {
         SDL_setenv("RETUNED_RESOURCE_DIRECTORY", [[bundle stringByAppendingPathComponent:@"PrivateGame"] UTF8String], 1);
         std::filesystem::current_path(data.UTF8String);
         const bool previousBackgroundFailure=RetunedPreserveSettingsAfterBackgroundFailure(data);
+        RetunedFrontend::StartupReport::Initialize([[data stringByAppendingPathComponent:@"config/native-game.json"] UTF8String]);
         std::freopen([[data stringByAppendingPathComponent:@"logs/stdout.log"] UTF8String],"w",stdout);
         std::freopen([[data stringByAppendingPathComponent:@"logs/stderr.log"] UTF8String],"w",stderr);
         std::setvbuf(stdout,nullptr,_IOLBF,0);
@@ -143,9 +145,11 @@ int main(int, char**) {
         try {
             const int result=RunPreparedAppleGame();
             return result;
-        } catch(const std::exception&) {
+        } catch(const std::exception& error) {
+            RetunedFrontend::StartupReport::Record(error.what());
             return RetunedPresentAppleStartupIssue(RetunedAppleStartupRuntimeError);
         } catch(...) {
+            RetunedFrontend::StartupReport::Record("Unknown runtime failure.");
             return RetunedPresentAppleStartupIssue(RetunedAppleStartupRuntimeError);
         }
     }

@@ -2,6 +2,7 @@
 #import <UIKit/UIKit.h>
 #import <TargetConditionals.h>
 #include "startup_status.h"
+#include "fast/oot3d/retuned_startup_report.h"
 
 @interface RetunedSetupController : UIViewController
 @property(nonatomic) RetunedAppleStartupIssue issue;
@@ -63,6 +64,16 @@
             message.text=@"The prepared game encountered a startup error. Check that the game was prepared for this device platform and that all embedded frameworks were signed. Include your device, OS version, signing tool, and whether Mac preparation completed when reporting this problem.";break;
     }
     [stack addArrangedSubview:message];
+    if (self.issue == RetunedAppleStartupRuntimeError) {
+        title.text=@"The app closed unexpectedly.";
+        message.text=@"Restart Ocarina ReTuned to try again.";
+        UIButton* report=[UIButton buttonWithType:UIButtonTypeSystem];
+        [report setTitle:@"View error report" forState:UIControlStateNormal];
+        [report addTarget:self action:@selector(showErrorReport) forControlEvents:UIControlEventPrimaryActionTriggered];
+        [stack addArrangedSubview:report];
+        self.stepsButton=report;
+        return;
+    }
     self.stepsButton=[UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration* style=[UIButtonConfiguration filledButtonConfiguration];style.title=@"Setup instructions";
     style.baseBackgroundColor=[UIColor colorWithRed:.12 green:.38 blue:.28 alpha:1];style.baseForegroundColor=UIColor.whiteColor;
@@ -82,6 +93,20 @@
     self.steps.accessibilityIdentifier=@"setup-steps";self.steps.hidden=YES;[stack addArrangedSubview:self.steps];
     UILabel* code=[UILabel new];code.numberOfLines=0;code.font=[UIFont monospacedSystemFontOfSize:bodySize-3 weight:UIFontWeightRegular];
     code.textColor=UIColor.lightGrayColor;code.text=[NSString stringWithFormat:@"Startup code: APPLE-%ld",(long)self.issue];[stack addArrangedSubview:code];
+}
+- (void)showErrorReport {
+    const auto report=RetunedFrontend::StartupReport::Report();
+    NSString* details=report.empty()?@"The game could not start. See the local runtime logs.":
+        [[NSString alloc] initWithBytes:report.data() length:report.size() encoding:NSUTF8StringEncoding];
+    UIAlertController* alert=[UIAlertController alertControllerWithTitle:@"Error report"
+        message:details preferredStyle:UIAlertControllerStyleAlert];
+#if !TARGET_OS_TV
+    [alert addAction:[UIAlertAction actionWithTitle:@"Copy" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        UIPasteboard.generalPasteboard.string=details;
+    }]];
+#endif
+    [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)toggleInstructions {
     self.steps.hidden=!self.steps.hidden;

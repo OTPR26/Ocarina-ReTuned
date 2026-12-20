@@ -2,6 +2,7 @@
 #include <switch.h>
 #include <cstdio>
 #include <cstdint>
+#include "fast/oot3d/retuned_startup_report.h"
 
 // Capture startup failures even if they occur in C++ static initializers,
 // before main's exception handler can report them. No game content is logged.
@@ -38,6 +39,7 @@ extern "C" int __wrap_main(int argc, char** argv) {
 extern "C" void _start();
 extern "C" [[noreturn]] void __real_abort();
 extern "C" [[noreturn]] void __wrap_abort() {
+    RetunedFrontend::StartupReport::Record("Native runtime aborted. See runtime-error.log on the SD card.");
     std::printf("Switch abort caller=%p offset=%llx\n", __builtin_return_address(0),
         static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(__builtin_return_address(0)) - reinterpret_cast<uintptr_t>(&_start)));
     __real_abort();

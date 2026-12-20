@@ -9,6 +9,7 @@
 #include "fast/oot3d/graphics_settings_window.h"
 #include "ship/Context.h"
 #include "retuned_randomizer_ui.h"
+#include "retuned_startup_report.h"
 #include <algorithm>
 #if defined(__ANDROID__)
 #include <SDL.h>
@@ -37,22 +38,42 @@ inline bool AndroidStartupReportAction(const char* name, bool returnsNotice = fa
  env->DeleteLocalRef(activity);
  return notice;
 }
-inline void DrawAndroidStartupNotice(float x, float y, float width) {
+#endif
+#if !defined(__ANDROID__)
+inline bool ReportRequested = false;
+inline std::string ReportText;
+#endif
+inline void OpenStartupReport() {
+#if defined(__ANDROID__)
+ AndroidStartupReportAction("retunedOpenStartupReport");
+#else
+ ReportText = StartupReport::Report();
+ ReportRequested = true;
+#endif
+}
+inline void DrawStartupNotice(float x, float y, float width) {
+#if defined(__ANDROID__)
  static bool visible = AndroidStartupReportAction("retunedStartupNotice", true);
+#else
+ static bool visible = StartupReport::Pending();
+#endif
  if (!visible) return;
  ImGui::SetCursorPos({x, y});
  ImGui::PushTextWrapPos(x + width);
  ImGui::TextDisabled("The app closed unexpectedly.");
  ImGui::PopTextWrapPos();
  ImGui::SetCursorPosX(x);
- if (ImGui::SmallButton("View error report")) AndroidStartupReportAction("retunedOpenStartupReport");
+ if (ImGui::SmallButton("View error report")) OpenStartupReport();
  ImGui::SameLine();
  if (ImGui::SmallButton("Dismiss")) {
+#if defined(__ANDROID__)
   AndroidStartupReportAction("retunedDismissStartupNotice");
+#else
+  StartupReport::Dismiss();
+#endif
   visible = false;
  }
 }
-#endif
 inline void LoadStartupArt(Fast::Fast3dGui& gui) {
  if(gui.HasTextureByName("retuned-ocarina")) {
   StartupArt=gui.GetTextureByName("retuned-ocarina");
@@ -220,21 +241,42 @@ inline void DrawStartup(Fast::Fast3dGui& gui,bool settingsVisible) {
   }
   ImGui::SetCursorPos({inset+28.f*scale,h-inset-44.f*scale-std::max(0.f,versionScale-.7f)*f});
   ImGui::SetWindowFontScale(versionScale);ImGui::TextDisabled("OCARINA RETUNED  -  v%s", PreviewVersion);ImGui::SetWindowFontScale(1.f);
-#if defined(__ANDROID__)
-  if(!RandomizerMenu.SlotsVisible) DrawAndroidStartupNotice(margin, 30.f*scale, w*.43f);
-#endif
+  if(!RandomizerMenu.SlotsVisible) DrawStartupNotice(margin, 30.f*scale, w*.43f);
   if(AboutVisible){
    ImGui::SetNextWindowSize({std::min(w*.8f,f*28),0},ImGuiCond_Always);
    if(ImGui::BeginPopupModal("About Ocarina ReTuned",&AboutVisible,ImGuiWindowFlags_AlwaysAutoResize)){
     ImGui::TextUnformatted("Ocarina ReTuned");ImGui::TextDisabled("%s", PreviewVersion);ImGui::Spacing();
     ImGui::TextWrapped("Ocarina of Time 3D with the Reframed single-screen HUD.");
-#if defined(__ANDROID__)
-    if (ImGui::Button("Error report")) AndroidStartupReportAction("retunedOpenStartupReport");
+    if (ImGui::Button("Error report")) {
+     OpenStartupReport();
+#if !defined(__ANDROID__)
+     AboutVisible=false;
+     ImGui::CloseCurrentPopup();
 #endif
+    }
     ImGui::Spacing();if(ImGui::Button("Close")||ImGui::IsKeyPressed(ImGuiKey_Escape,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false)){AboutVisible=false;ImGui::CloseCurrentPopup();}
     ImGui::EndPopup();
    }else ImGui::OpenPopup("About Ocarina ReTuned");
   }
+#if !defined(__ANDROID__)
+  if(ReportRequested) {
+   ImGui::OpenPopup("Error report");
+   ReportRequested=false;
+  }
+  ImGui::SetNextWindowSize({std::min(w*.8f,f*40),std::min(h*.75f,f*24)},ImGuiCond_Appearing);
+  if(ImGui::BeginPopupModal("Error report",nullptr,ImGuiWindowFlags_NoResize)) {
+   const auto* text=ReportText.empty()?"No error report has been captured.":ReportText.c_str();
+   ImGui::BeginChild("Report details",{0,-ImGui::GetFrameHeightWithSpacing()});
+   ImGui::TextWrapped("%s",text);
+   ImGui::EndChild();
+#if !defined(__SWITCH__) && !(defined(__APPLE__) && TARGET_OS_TV)
+   if(ImGui::Button("Copy"))ImGui::SetClipboardText(text);
+   ImGui::SameLine();
+#endif
+   if(ImGui::Button("Close")||ImGui::IsKeyPressed(ImGuiKey_Escape,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false))ImGui::CloseCurrentPopup();
+   ImGui::EndPopup();
+  }
+#endif
   if(SetupVisible) {
    ImGui::SetNextWindowSize({std::min(w*.84f,f*31),0},ImGuiCond_Always);
    if(ImGui::BeginPopupModal("Game setup",&SetupVisible,ImGuiWindowFlags_AlwaysAutoResize)) {
