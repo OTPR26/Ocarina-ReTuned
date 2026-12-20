@@ -95,7 +95,8 @@ public class RomSetupActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        if(getIntent().getBooleanExtra("graphics-driver-return",false))StartupDiagnostics.prefs(this).edit().putBoolean("pending",false).commit();
+        if (getIntent().getBooleanExtra("graphics-driver-return", false) &&
+                StartupDiagnostics.prefs(this).getBoolean("pending", false)) StartupDiagnostics.retry(this);
         if (StartupDiagnostics.recover(this)) return;
         if (!getIntent().getBooleanExtra("reprepare-rom", false) && GameSession.resume(this)) return;
         LinearLayout check = new LinearLayout(this); check.setOrientation(LinearLayout.VERTICAL);
@@ -105,6 +106,7 @@ public class RomSetupActivity extends Activity {
         drivers.setOnClickListener(v -> GraphicsDriver.choose(this)); check.addView(drivers);
         Button system = button("Use system driver");
         system.setOnClickListener(v -> { GraphicsDriver.useSystem(this); recreate(); }); check.addView(system);
+        StartupDiagnostics.addNotice(this, check);
         setContentView(check);
         try {
             GraphicsDriver.check(this,GraphicsDriver.read(this),result -> {
@@ -142,6 +144,7 @@ public class RomSetupActivity extends Activity {
         ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true); root.addView(scroll, new LinearLayout.LayoutParams(0, -1, .60f));
         LinearLayout panel = new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(20), 0, 0, 0); scroll.addView(panel);
         add(panel, text("Ocarina ReTuned", 34, true), 0);
+        boolean recoveryNotice = StartupDiagnostics.addNotice(this, panel);
         add(panel, text(updating || requiredUpdate ? "Game preparation" : "First-time setup", 22, false), 12);
         message = text("Choose your clean, decrypted Ocarina of Time 3D USA or European ROM (.3ds or .cci). Preparation runs entirely on this device. First-time setup can take some time.", 18, false); add(panel, message, 12);
         if (updating || requiredUpdate) message.setText(hasLocalInputs()
@@ -164,7 +167,11 @@ public class RomSetupActivity extends Activity {
         cancel = button("Cancel setup"); cancel.setVisibility(View.GONE); cancel.setOnClickListener(view -> requestCancel()); add(panel, cancel, 12);
         Button saves = button("Manage save files"); saves.setOnClickListener(view -> { if(!busy)SaveFiles.open(this); }); add(panel, saves, 12);
         add(panel, text("Your original ROM, saves, and controller settings will not be replaced.", 15, false), 18);
-        Button diagnostics = button("Startup diagnostics"); diagnostics.setOnClickListener(view -> startActivity(new Intent(this, StartupDiagnosticsActivity.class))); add(panel, diagnostics, 12);
+        if (!recoveryNotice) {
+            Button diagnostics = button("Error report");
+            diagnostics.setOnClickListener(view -> StartupDiagnostics.showReport(this));
+            add(panel, diagnostics, 12);
+        }
         Button driver = button("Choose custom driver"); driver.setOnClickListener(view -> { if(!busy)GraphicsDriver.choose(this); }); add(panel, driver, 12);
         setContentView(root); choose.requestFocus();
         StartupDiagnostics.stage(this, "ROM chooser ready");

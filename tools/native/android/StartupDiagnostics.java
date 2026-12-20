@@ -5,6 +5,8 @@ import android.content.*;
 import android.content.pm.*;
 import android.os.Build;
 import java.util.*;
+import android.graphics.Color;
+import android.widget.*;
 
 /** Local report containing checkpoints and recognized errors, without raw exception messages. */
 public final class StartupDiagnostics extends Application {
@@ -121,8 +123,60 @@ public final class StartupDiagnostics extends Application {
         prefs(c).edit().putString("failure", detail).putString("java_failure", detail).putLong("java_session", prefs(c).getLong("session", 0)).putBoolean("pending", true).commit();
     }
     static boolean recover(Activity a) {
-        if (!prefs(a).getBoolean("pending", false)) return false;
+        android.content.SharedPreferences p = prefs(a);
+        if (!p.getBoolean("pending", false)) return false;
+        p.edit().putBoolean("notice", true).commit();
+        if (!p.getBoolean("recovery_attempted", false)) {
+            retry(a);
+            return false;
+        }
         a.startActivity(new Intent(a, StartupDiagnosticsActivity.class)); a.finish(); return true;
+    }
+    static void retry(Context context) {
+        prefs(context).edit().putBoolean("pending", false)
+            .putBoolean("notice", true).putBoolean("recovery_attempted", true).commit();
+    }
+    static boolean startupNotice(Context context) {
+        android.content.SharedPreferences p = prefs(context);
+        p.edit().putBoolean("recovery_attempted", false).commit();
+        return p.getBoolean("notice", false);
+    }
+    static void dismissNotice(Context context) {
+        prefs(context).edit().putBoolean("notice", false).commit();
+    }
+    static boolean addNotice(Activity activity, LinearLayout panel) {
+        if (!prefs(activity).getBoolean("notice", false) && !prefs(activity).getBoolean("pending", false)) return false;
+        TextView notice = new TextView(activity);
+        notice.setText("The app closed unexpectedly.");
+        notice.setTextColor(Color.rgb(178, 190, 208));
+        InterfaceTypography.body(notice);
+        panel.addView(notice);
+        Button report = new Button(activity);
+        report.setText("View error report");
+        report.setAllCaps(false);
+        report.setTextColor(Color.rgb(111, 168, 255));
+        report.setBackgroundColor(Color.TRANSPARENT);
+        InterfaceTypography.body(report);
+        report.setOnClickListener(view -> showReport(activity));
+        panel.addView(report, new LinearLayout.LayoutParams(-2, -2));
+        return true;
+    }
+    static void showReport(Activity activity) {
+        String report = report(activity);
+        ScrollView scroll = new ScrollView(activity);
+        TextView text = new TextView(activity);
+        text.setText(report);
+        text.setTypeface(android.graphics.Typeface.MONOSPACE);
+        text.setTextSize(13);
+        text.setTextIsSelectable(true);
+        int padding = Math.round(16 * activity.getResources().getDisplayMetrics().density);
+        text.setPadding(padding, padding, padding, padding);
+        scroll.addView(text);
+        new AlertDialog.Builder(activity).setTitle("Error report").setView(scroll)
+            .setPositiveButton("Copy report", (dialog, which) -> {
+                activity.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Startup report", report));
+                Toast.makeText(activity, "Report copied", Toast.LENGTH_SHORT).show();
+            }).setNegativeButton("Close", null).show();
     }
     static String report(Context c) {
         String version = "unknown";

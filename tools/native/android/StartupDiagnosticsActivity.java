@@ -2,25 +2,70 @@ package org.triaevum.android;
 
 import android.app.Activity;
 import android.content.*;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.*;
 
 /** Java-only recovery UI: deliberately does not initialize SDL or the renderer. */
 public final class StartupDiagnosticsActivity extends Activity {
+    private Button button(String label, Runnable action) {
+        Button view = new Button(this);
+        view.setText(label);
+        InterfaceTypography.button(view, false);
+        view.setAllCaps(false);
+        view.setTextColor(Color.WHITE);
+        int density = Math.round(12 * getResources().getDisplayMetrics().density);
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setCornerRadius(density);
+        background.setColor(new android.content.res.ColorStateList(
+            new int[][] {{android.R.attr.state_pressed}, {android.R.attr.state_focused}, {}},
+            new int[] {Color.rgb(35, 83, 137), Color.rgb(35, 83, 137), Color.rgb(17, 38, 66)}));
+        view.setBackground(background);
+        view.setPadding(density, density, density, density);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = density;
+        view.setLayoutParams(params);
+        view.setOnClickListener(v -> action.run());
+        return view;
+    }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(24,24,24,24);
-        TextView title = new TextView(this); title.setText("Ocarina ReTuned diagnostics"); InterfaceTypography.heading(title); root.addView(title);
-        TextView help = new TextView(this); help.setText("If the app closed unexpectedly, copy this report into your issue. Nothing is sent automatically. Your ROM and saves are unchanged."); InterfaceTypography.body(help); root.addView(help);
-        String report = StartupDiagnostics.report(this);
-        ScrollView scroll = new ScrollView(this); TextView text = new TextView(this); text.setText(report); text.setTypeface(android.graphics.Typeface.MONOSPACE); text.setTextSize(13); text.setTextIsSelectable(true); scroll.addView(text); root.addView(scroll, new LinearLayout.LayoutParams(-1,0,1));
-        Button copy = new Button(this); copy.setText("Copy report"); InterfaceTypography.button(copy,false); copy.setOnClickListener(v -> { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Startup report", report)); Toast.makeText(this,"Report copied",Toast.LENGTH_SHORT).show(); }); root.addView(copy);
-        Button retry = new Button(this); retry.setText("Continue to app"); InterfaceTypography.button(retry,false); retry.setOnClickListener(v -> { StartupDiagnostics.prefs(this).edit().putBoolean("pending",false).commit(); startActivity(new Intent(this,TriAevumActivity.class)); finish(); }); root.addView(retry);
-        TextView driverStatus = new TextView(this); driverStatus.setText(GraphicsDriver.status(this)); InterfaceTypography.body(driverStatus); root.addView(driverStatus);
-        Button driver = new Button(this); driver.setText("Choose custom driver"); InterfaceTypography.button(driver,false);
-        driver.setOnClickListener(v -> GraphicsDriver.choose(this)); root.addView(driver);
-        Button system = new Button(this); system.setText("Use system driver"); InterfaceTypography.button(system,false);
-        system.setOnClickListener(v -> {GraphicsDriver.useSystem(this);driverStatus.setText(GraphicsDriver.status(this));}); root.addView(system);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setBackgroundColor(Color.BLACK);
+        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
+        root.setPadding(padding, padding, padding, padding);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN |
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        if (getResources().getConfiguration().screenWidthDp >= 600) {
+            ImageView art = new ImageView(this);
+            art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            art.setScaleX(.5f); art.setScaleY(.5f);
+            try (java.io.InputStream input = getAssets().open("retuned/ocarina-illustration.png")) {
+                art.setImageDrawable(android.graphics.drawable.Drawable.createFromStream(input, null));
+            } catch (java.io.IOException ignored) { }
+            root.addView(art, new LinearLayout.LayoutParams(0, -1, .4f));
+        }
+        ScrollView scroll = new ScrollView(this);
+        root.addView(scroll, new LinearLayout.LayoutParams(0, -1, .6f));
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(panel);
+        TextView title = new TextView(this); title.setText("Ocarina ReTuned");
+        title.setTextColor(Color.WHITE); InterfaceTypography.title(title); panel.addView(title);
+        StartupDiagnostics.addNotice(this, panel);
+        panel.addView(button("Continue to startup", () -> {
+            StartupDiagnostics.retry(this);
+            startActivity(new Intent(this, TriAevumActivity.class));
+            finish();
+        }));
+        TextView driverStatus = new TextView(this); driverStatus.setText(GraphicsDriver.status(this)); driverStatus.setTextColor(Color.WHITE); InterfaceTypography.body(driverStatus); panel.addView(driverStatus);
+        panel.addView(button("Choose custom driver", () -> GraphicsDriver.choose(this)));
+        panel.addView(button("Use system driver", () -> {
+            GraphicsDriver.useSystem(this);
+            driverStatus.setText(GraphicsDriver.status(this));
+        }));
         setContentView(root);
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {

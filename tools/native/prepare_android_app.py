@@ -301,7 +301,10 @@ tasks.named("preBuild") { dependsOn("stampPreparationIdentity") }
             '    public void retunedStartupGraphics(int api,int vendor,int driver){StartupDiagnostics.graphics(this,api,vendor,driver);}\n    private TextureFolder retunedTextures;')
     for signature, method in (
         ('void retunedStartupException(', '    public void retunedStartupException(String message){StartupDiagnostics.nativeException(this,message);}'),
-        ('void retunedStartupCandidate(', '    public void retunedStartupCandidate(int api,int vendor,int driver){StartupDiagnostics.candidate(this,api,vendor,driver);}')):
+        ('void retunedStartupCandidate(', '    public void retunedStartupCandidate(int api,int vendor,int driver){StartupDiagnostics.candidate(this,api,vendor,driver);}'),
+        ('boolean retunedStartupNotice()', '    public boolean retunedStartupNotice(){return StartupDiagnostics.startupNotice(this);}'),
+        ('void retunedOpenStartupReport()', '    public void retunedOpenStartupReport(){runOnUiThread(()->StartupDiagnostics.showReport(this));}'),
+        ('void retunedDismissStartupNotice()', '    public void retunedDismissStartupNotice(){StartupDiagnostics.dismissNotice(this);}')):
         if signature not in text:text=text.replace('    private TextureFolder retunedTextures;', method+'\n    private TextureFolder retunedTextures;')
     for signature, method in (
         ('void retunedSaveCommitted()', '    public void retunedSaveCommitted(){SaveFiles.committed(this);}'),
