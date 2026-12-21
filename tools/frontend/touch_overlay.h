@@ -52,7 +52,13 @@ inline bool TouchInputActive=false;
 inline int TouchMenuMode=-1;
 inline std::atomic<bool> TouchHostMenu{true};
 inline std::atomic<int> TouchHostMode{1};
-inline bool TouchInventoryOwnsInput(){return TouchHostMode.load()==0&&TouchGuestInventory.load();}
+inline bool TouchInventoryOwnsInput() {
+#ifdef __ANDROID__
+ return TouchHostMode.load()==0&&TouchGuestInventory.load();
+#else
+ return false;
+#endif
+}
 inline bool TouchSettingsWasDown=false;
 inline float TouchOpacity=.28f;
 inline std::atomic<float> NativeTouchOpacity{.28f},TouchSize{1.f};
@@ -112,7 +118,11 @@ inline void InitializeTouch() {
 }
 inline TouchSnapshot SampleTouch(bool consume) {
  std::lock_guard lock(TouchMutex);
- if(!TouchVisibility.ControlsVisible() || TouchInventoryOwnsInput()){MobileTouch.Reset();NativeTouch.Reset();return {};}
+ if(!TouchVisibility.ControlsVisible()){MobileTouch.Reset();NativeTouch.Reset();return {};}
+ if(TouchInventoryOwnsInput()){
+  MobileTouch.Reset();
+  NativeTouch.MoveX=NativeTouch.MoveY=NativeTouch.LookX=NativeTouch.LookY=0;
+ }
  auto state=MobileTouch.Sample(consume);const auto native=NativeTouch.Sample(consume);
  state.Buttons|=native.Buttons;state.Captured|=native.Captured;
  if(native.MoveX||native.MoveY){state.MoveX=native.MoveX;state.MoveY=native.MoveY;}
@@ -139,9 +149,8 @@ inline void DrawTouch(bool settingsVisible) {
  NativeTouchOpacity.store(TouchOpacity);
  const int mode=settingsVisible?2:StartupVisible?1:0;
  const bool menu=mode!=0;
- const bool guestInventory=mode==0&&TouchGuestInventory.load();
- TouchHudActive=TouchVisibility.ControlsVisible()&&TouchHudRequested.load()&&mode==0&&!guestInventory;
  TouchHostMenu.store(menu);TouchHostMode.store(mode);
+ TouchHudActive=TouchVisibility.ControlsVisible()&&TouchHudRequested.load()&&mode==0&&!TouchInventoryOwnsInput();
  if(mode!=TouchMenuMode) {
   std::lock_guard lock(TouchMutex);MobileTouch.Reset();NativeTouch.Reset();TouchMenuMode=mode;
  }
@@ -180,7 +189,7 @@ inline void DrawTouch(bool settingsVisible) {
  static int nativeHud=-1;
  const bool showHudIcons=TouchHudActive.load()&&TouchHudLive.load();
  if(nativeHud!=static_cast<int>(showHudIcons)){nativeHud=showHudIcons;RetunedIOS_SetTouchHudIcons(nativeHud);}
- RetunedIOS_SetTouchControlsMenuVisible(guestInventory?3:mode);
+ RetunedIOS_SetTouchControlsMenuVisible(mode);
  ImGui::GetIO().FontGlobalScale=previousScale;
  return;
 #endif

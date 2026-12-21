@@ -261,13 +261,13 @@ public final class TouchOverlay extends View {
             android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             left+=safe.left;right+=safe.right;bottom+=safe.bottom;top+=safe.top;
         }
-        if((blockedByMenu||guestInventory)&&!layoutEditing)return;
+        if(blockedByMenu&&!layoutEditing)return;
         if(shown||layoutEditing) {
             {
                 float sw=63*unit,sh=34.5f*unit,gap=10*unit;
-                boolean pair=extras||jumpMode!=0||layoutEditing;
+                boolean pair=!guestInventory&&(extras||jumpMode!=0||layoutEditing);
                 if(pair)add(104,"",left,top,sw,sh,1);
-                add(9,"",left,top+(pair?sh+gap:0),sw,sh,1);
+                add(9,"",guestInventory?w-right-2*sw-gap:left,top+(pair?sh+gap:0),sw,sh,1);
                 if(pair)add(105,"",w-right-sw,top,sw,sh,1);
                 add(10,"",w-right-sw,top+(pair?sh+gap:0),sw,sh,1);
             }
@@ -287,13 +287,18 @@ public final class TouchOverlay extends View {
                 add(6,"Start",w/2+62*unit,h-bottom-30*unit,76*unit,30*unit,1);
             }
             float cross=96*unit,cx=left,cy=Math.max(top+(extras?114:58)*unit,h-bottom-252*unit);
+            if(guestInventory) {
+                cross=Math.min(cross,w*.12f);
+                cx=w*.62f-cross/2;
+                cy=h*.315f-cross/2;
+            }
             dpadBounds.set(cx,cy,cx+cross,cy+cross);
-            add(15,"",cx+cross+12*unit,cy+cross/3,36*unit,36*unit,0);
+            if(!guestInventory)add(15,"",cx+cross+12*unit,cy+cross/3,36*unit,36*unit,0);
             add(11,"",cx+cross/3,cy,cross/3,cross/3,3);
             add(12,"",cx+cross/3,cy+2*cross/3,cross/3,cross/3,3);
             add(13,"",cx,cy+cross/3,cross/3,cross/3,3);
             add(14,"",cx+2*cross/3,cy+cross/3,cross/3,cross/3,3);
-            {
+            if(!guestInventory) {
                 // Floating sticks sit behind buttons and do not steal their touches.
                 add(0,"",0,0,w*.46f,h,2);
                 add(2,"",w*.52f,0,w*.48f,h,2);
@@ -301,6 +306,9 @@ public final class TouchOverlay extends View {
         }
         if((shown&&!menu)||layoutEditing)add(4,"Settings",w/2-138*unit,h-bottom-30*unit,76*unit,30*unit,1);
         if(configured||layoutEditing)add(-1,"◉",w-right-30*unit,h-bottom-30*unit,30*unit,30*unit,0);
+        // Menu controls use a temporary layout outside the inventory grid.
+        // Keep the saved gameplay positions and HUD anchors intact.
+        if(guestInventory&&!layoutEditing)return;
         placeControls(w,h);
         hudDisplay(w,h);
         for(Control c:controls){int slot=c.shape==0&&c.id>=0&&c.id<4?c.id:c.shape==3?c.id-7:-1;if(c.id==105)slot=8;if(slot>=0){hudAnchor(slot,c.bounds.centerX()/w,c.bounds.centerY()/h);hudScale(slot,individualSizes[sizeIndex(c)]);}}
@@ -332,7 +340,7 @@ public final class TouchOverlay extends View {
             }
         } catch(UnsatisfiedLinkError notLoaded) {postInvalidateOnAnimation();return;}
         if(layoutEditing){drawEditor(canvas);postInvalidateOnAnimation();return;}
-        if(!ready||blockedByMenu||guestInventory){postInvalidateOnAnimation();return;}
+        if(!ready||blockedByMenu){postInvalidateOnAnimation();return;}
         float alpha=opacity();
         if(alpha!=lastOpacity){lastOpacity=alpha;opacityFilter=new ColorMatrixColorFilter(new ColorMatrix(new float[]{1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,alpha/.28f,0}));}
         paint.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
@@ -377,8 +385,13 @@ public final class TouchOverlay extends View {
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
         if(layoutEditing)return editTouch(event);
-        if(!ready||blockedByMenu||guestInventory)return false;
-        if((state()&32768)!=0){cancelInputs();return false;}
+        if(!ready||blockedByMenu)return false;
+        boolean inventoryNow=(state()&32768)!=0;
+        if(inventoryNow!=guestInventory){
+            cancelInputs();
+            guestInventory=inventoryNow;
+            layoutControls();
+        }
         int action=event.getActionMasked(),index=event.getActionIndex(),id=event.getPointerId(index);
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
             float x=event.getX(index),y=event.getY(index);Control chosen=null;
