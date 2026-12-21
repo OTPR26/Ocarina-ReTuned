@@ -31,6 +31,14 @@ def require_checksum(path, expected):
 def stage_kit(engine, base_apk, capstone, guest_patch, *, project=PROJECT):
     require_checksum(base_apk, BASE_SHA256)
     require_checksum(capstone, SOURCE_SHA256)
+    sys.path.insert(0, str(project / 'tools/randomizer'))
+    from stage_recipe import HUD, IPS, RUNTIME
+    recipe = guest_patch.parent / 'randomizer'
+    for name, expected in [('hud.elf', HUD), ('hud.ips', IPS), ('runtime.elf', RUNTIME)]:
+        require_checksum(recipe / name, expected)
+    receipt = json.loads((recipe / 'runtime-receipt.json').read_text())
+    if receipt.get('hud_sha256') != HUD or receipt.get('elf_sha256') != RUNTIME:
+        raise ValueError('Randomizer runtime receipt does not match the reviewed recipe')
     app = engine / 'ports/android/app/src/main'
     assets = app / 'assets/retuned'
     library_dir = app / 'jniLibs/arm64-v8a'
@@ -77,6 +85,9 @@ def stage_kit(engine, base_apk, capstone, guest_patch, *, project=PROJECT):
                             if source.read(len(magic)) != magic:
                                 raise ValueError('Invalid ReFramed patch component')
                         new.write(patch, name)
+                    elif name in {'randomizer/hud.elf', 'randomizer/hud.ips',
+                                  'randomizer/runtime.elf', 'randomizer/runtime-receipt.json'}:
+                        new.write(guest_patch.parent / name, name)
                     elif name in ROOT_FILES or name.startswith(('sdk/', 'randomizer/')):
                         with base.open(entry) as source, new.open(copy(entry), 'w') as dest:
                             shutil.copyfileobj(source, dest)

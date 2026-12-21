@@ -186,7 +186,7 @@ jobs:
         run: |
           set -euo pipefail
           apt-get update -qq
-          apt-get install -y --no-install-recommends patch python3 rsync
+          apt-get install -y --no-install-recommends patch python3 rsync curl
           patch --batch --forward -d guest -p1 -i "$GITHUB_WORKSPACE/tools/reframed/guest/native-overlay.patch"
           python3 tools/reframed/apply_cutscene_input.py guest
           for target in desktop android; do
@@ -200,13 +200,32 @@ jobs:
             mv "$output/code.ips" "$output/hud.ips"
             "$DEVKITARM/bin/arm-none-eabi-readelf" -sW "$output/hud.elf" | grep 'InputRemap'
           done
-          (cd artifacts && sha256sum */hud.elf */hud.ips > SHA256SUMS)
+          python3 tools/randomizer/fetch_source.py randomizer-source --runtime
+          python3 tools/randomizer/build_runtime_probe.py --source randomizer-source \
+            --output randomizer-build --compiler "$DEVKITARM/bin/arm-none-eabi-gcc" --hud artifacts/desktop/hud.elf
+          python3 tools/randomizer/plan_hooks.py --hud artifacts/desktop/hud.elf \
+            --runtime randomizer-build/runtime.elf --receipt randomizer-build/build-receipt.json --output randomizer-build/hook-plan.json
+          mkdir -p artifacts/randomizer
+          cp artifacts/desktop/hud.elf artifacts/desktop/hud.ips artifacts/randomizer/
+          "$DEVKITARM/bin/arm-none-eabi-objcopy" --strip-debug randomizer-build/runtime.elf artifacts/randomizer/runtime.elf
+          python3 - <<'PYTHON'
+          import hashlib, json
+          from pathlib import Path
+          recipe = Path('artifacts/randomizer')
+          proof = json.loads(Path('randomizer-build/build-receipt.json').read_text())
+          assert proof['hud_sha256'] == hashlib.sha256((recipe/'hud.elf').read_bytes()).hexdigest()
+          proof['elf_sha256'] = hashlib.sha256((recipe/'runtime.elf').read_bytes()).hexdigest()
+          (recipe/'runtime-receipt.json').write_text(json.dumps(proof, indent=2)+'\n')
+          PYTHON
+          (cd artifacts && sha256sum */hud.elf */hud.ips randomizer/runtime.elf randomizer/runtime-receipt.json > SHA256SUMS)
       - uses: actions/upload-artifact@v7
         with:
           name: Ocarina-ReTuned-Game-Patch-${{ github.sha }}
           path: |
             artifacts/*/hud.elf
             artifacts/*/hud.ips
+            artifacts/randomizer/runtime.elf
+            artifacts/randomizer/runtime-receipt.json
             artifacts/SHA256SUMS
           if-no-files-found: error
           retention-days: 3
