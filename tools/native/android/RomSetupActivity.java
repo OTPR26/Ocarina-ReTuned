@@ -223,6 +223,9 @@ public class RomSetupActivity extends Activity {
             add(panel, diagnostics, 12);
         }
         Button driver = button("Choose custom driver"); driver.setOnClickListener(view -> { if(!busy)GraphicsDriver.choose(this); }); add(panel, driver, 12);
+        Button system = button("Use system driver");
+        system.setOnClickListener(view -> { if(!busy) { GraphicsDriver.useSystem(this); recreate(); } });
+        add(panel, system, 12);
         if (!driverChecked) { choose.setEnabled(false); update.setEnabled(false); start.setVisibility(View.GONE); }
         root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (right-left == oldRight-oldLeft && bottom-top == oldBottom-oldTop) return;
