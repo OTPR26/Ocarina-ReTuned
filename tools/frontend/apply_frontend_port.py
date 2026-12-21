@@ -4,11 +4,42 @@ import argparse,re,sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'reframed'))
 from apply_native_port import edit
 
+def preserve_placed_ui_frames(runtime):
+    visual = runtime / 'oot3d_native_pica_visual_frame.cpp'
+    edit(visual, 'Oot3dPicaVisualTransitionStats\nAnalyzeVisualTransitionWithMatching(',
+         'bool IsDiscretePlacedUi(const Oot3dPicaVulkanDrawPlan& draw) {\n'
+         '    return draw.CompositionDomain == Oot3dPicaCompositionDomain::Ui ||\n'
+         '           (draw.CompositionDomain == Oot3dPicaCompositionDomain::Unknown &&\n'
+         '            draw.Composition.Layer == Oot3dPicaCompositionLayer::Ui);\n'
+         '}\n\n'
+         'Oot3dPicaVisualTransitionStats\nAnalyzeVisualTransitionWithMatching(')
+    # UI vertices and UVs may identify a different action label in the next
+    # guest frame. Do not synthesize intermediate positions for placed UI.
+    edit(visual, '        VisualDrawDeltaFlags delta;\n        delta.PerInstanceVertex =',
+         '        if (IsDiscretePlacedUi(currentDraw)) continue;\n'
+         '        VisualDrawDeltaFlags delta;\n        delta.PerInstanceVertex =')
+    edit(visual, '    output = current;\n    const bool rigidModelView = InterpolateCompatibleVisualRenderState(',
+         '    output = current;\n    if (IsDiscretePlacedUi(current)) return;\n'
+         '    const bool rigidModelView = InterpolateCompatibleVisualRenderState(')
+    edit(visual, '        auto& sampled = output.Draws[currentIndex];\n        if (match.has_value()) {',
+         '        auto& sampled = output.Draws[currentIndex];\n'
+         '        if (IsDiscretePlacedUi(currentDraw)) {\n'
+         '            sampled = currentDraw;\n'
+         '            continue;\n'
+         '        }\n'
+         '        if (match.has_value()) {')
+    edit(visual, '        sampled.HasVertexBindingOverrides = false;\n\n        const auto match = matching.PreviousByCurrent[currentIndex];',
+         '        sampled.HasVertexBindingOverrides = false;\n'
+         '        if (IsDiscretePlacedUi(currentDraw)) continue;\n\n'
+         '        const auto match = matching.PreviousByCurrent[currentIndex];')
+
+
 def apply(engine):
     source=Path(__file__).parent
     from apply_movement_stick import apply as apply_movement
     apply_movement(engine)
     runtime=engine/'tools/oot3d/native_game_runtime'
+    preserve_placed_ui_frames(runtime)
     gui=engine/'runtime/three_ds_recomp/src/fast/Fast3dGui.cpp'
     text=gui.read_text()
     marker='// ReTuned frontend is shared with the Switch OpenGL backend.\n#if defined(__SWITCH__)\n'

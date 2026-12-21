@@ -39,7 +39,7 @@ When updating, keep the same app identifier and compatible signing identity. Do 
 
 The 2026 Apple TV 4K running tvOS 27.3 or later can use a larger HD texture cache when the app receives additional process memory. Enable **Increased Memory Limit** for your app in your Apple developer signing configuration and regenerate the provisioning profile if needed. The private IPA preparation command retains the Boolean entitlement `com.apple.developer.kernel.increased-memory-limit` when the profile authorizes it. The unsigned tvOS app includes a neutral `tvOS-Memory.entitlements` request. If you re-sign the IPA, merge that request with the other authorized signing entitlements.
 
-The app measures available process memory while running. It adjusts the cache within that allowance and reserves memory for gameplay and rendering. Earlier hardware, unsupported software, and standard-memory signing retain the existing cache limits.
+The app measures available process memory while running. It adjusts the cache within that allowance and reserves memory for gameplay and rendering. Earlier hardware, unsupported software, and apps with insufficient process-memory allowance retain the existing cache limits.
 
 On Apple TV, ordinary in-game saves also have a small local recovery copy outside the purgeable game cache. Missing save files are restored at launch without replacing existing progress. This does not cover save states or texture packs, and uninstalling the app removes the recovery copy.
 
