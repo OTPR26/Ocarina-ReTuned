@@ -308,7 +308,10 @@ public class RomSetupActivity extends Activity {
         if (message == null || stage == null) return;
         if (!stage.equals("starting")) starting = false;
         busy = !(stage.equals("complete") || stage.equals("error") || stage.equals("cancelled"));
-        message.setText(value); choose.setEnabled(!busy); cancel.setVisibility(busy ? View.VISIBLE : View.GONE); cancel.setEnabled(true);
+        if ("generating".equals(stage)) value = "Generating native game code…";
+        else if ("compiling".equals(stage)) value = "Building the native game module…";
+        message.setText(value);
+        choose.setEnabled(!busy); cancel.setVisibility(busy ? View.VISIBLE : View.GONE); cancel.setEnabled(true);
         spinner.setVisibility(busy || stage.equals("complete") ? View.VISIBLE : View.GONE);
         int position = PreparationProgress.position(stage, latestProgress == null ? -1 : latestProgress.optLong("completed", -1),
             latestProgress == null ? -1 : latestProgress.optLong("total", -1));

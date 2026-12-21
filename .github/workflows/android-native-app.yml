@@ -67,6 +67,7 @@ jobs:
           assert r['path'] == '.github/workflows/android-native-host.yml'
           packaging_only = {'.github/workflows/android-native-app.yml', '.github/workflows/native-arm64.yml',
                             'tools/native/android/RomSetupActivity.java',
+                            'tools/native/setup/first_run.cpp',
                             'tools/native/android/RomPreparationService.java',
                             'tools/native/android/StartupDiagnostics.java',
                             'tools/native/android/retuned_setup_entry.py',
@@ -122,8 +123,11 @@ jobs:
           git show FETCH_HEAD:tools/native/apple/apple_main.mm > tools/native/apple/apple_main.mm
           git show FETCH_HEAD:tools/native/apple/finalize_bundle.py > tools/native/apple/finalize_bundle.py
           git show FETCH_HEAD:tools/native/switch/prepare.py > tools/native/switch/prepare.py
+          # Desktop startup presentation has no effect on Android preparation.
+          git fetch --no-tags --depth=1 origin f8758f6339d8a3fc16226856df5b2756d4027489
+          git show FETCH_HEAD:tools/native/setup/first_run.cpp > tools/native/setup/first_run.cpp
           python tools/ci/stage_android_preparation.py --engine engine --base-apk base.apk --capstone capstone.tar.gz --guest-patch guest-patch/android
-          git restore tools/native/package_macos.py tools/native/prepare_android_app.py tools/native/apple/apple_main.mm tools/native/apple/finalize_bundle.py tools/native/switch/prepare.py
+          git restore tools/native/package_macos.py tools/native/prepare_android_app.py tools/native/apple/apple_main.mm tools/native/apple/finalize_bundle.py tools/native/switch/prepare.py tools/native/setup/first_run.cpp
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
