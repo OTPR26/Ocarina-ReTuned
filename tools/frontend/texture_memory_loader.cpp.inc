@@ -27,7 +27,7 @@
             mRetunedTextureUse.erase(entry.first);
             mRetunedEvictedTextures.insert(entry.first);
         };
-        mRetunedTextureUse[protectedHash] = ++mRetunedTextureClock;
+        if (protectedHash) mRetunedTextureUse[protectedHash] = ++mRetunedTextureClock;
         const auto materials = RetunedFrontend::TrimTextureCache(mMaterialCache,
             RetunedFrontend::DecodedTextureBudget() / 2, materialBytes, age, eligible, retire);
         const auto replacements = RetunedFrontend::TrimTextureCache(mReplacementCache,

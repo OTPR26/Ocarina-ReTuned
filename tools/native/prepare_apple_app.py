@@ -75,6 +75,9 @@ class AppleRomSetup(RomSetup):
         check_apple_module(library, self.apple_platform)
 
 
+INCREASED_MEMORY_LIMIT = "com.apple.developer.kernel.increased-memory-limit"
+
+
 def signing_entitlements(profile, identifier, platform):
     required_platform = 'iOS' if platform == 'ios' else 'tvOS'
     if required_platform not in profile.get('Platform', []):
@@ -99,7 +102,9 @@ def signing_entitlements(profile, identifier, platform):
             raise ValueError('Provisioning profile has an invalid iCloud environment')
         preferred = 'Development' if entitlements.get('get-task-allow') else 'Production'
         entitlements[cloud_key] = preferred if preferred in choices else choices[0]
-    # Keep the profile's authorized containers and services.
+    # A tvOS profile must authorize the Boolean capability before signing.
+    if platform == 'tvos' and entitlements.get(INCREASED_MEMORY_LIMIT) is not True:
+        entitlements.pop(INCREASED_MEMORY_LIMIT, None)
     return entitlements
 
 
@@ -161,12 +166,20 @@ def embed_title(app, library, name, identifier, platform):
 
 
 def assemble(installation, template, platform, provisioning, identity, destination, controller_db,
-             *, randomizer_test=False, randomizer_installation=None):
+             *, randomizer_test=False, randomizer_installation=None, texture_pack=None):
     installation, template, destination = map(Path, (installation, template, destination))
     if destination.exists() or destination.is_symlink() or destination.suffix.lower() != '.ipa':
         raise ValueError('Choose a new .ipa output file')
     if (template / 'PrivateGame').exists() or (template / 'Frameworks/triaevum_title_aot.framework').exists():
         raise ValueError('Use a neutral Apple host template without private game data')
+    if texture_pack is not None:
+        texture_pack = Path(texture_pack)
+        if (not texture_pack.is_dir() or texture_pack.is_symlink()
+                or len(texture_pack.name) != 16
+                or not all(character in '0123456789abcdefABCDEF' for character in texture_pack.name)
+                or not (texture_pack / 'pack.json').is_file()
+                or any(path.is_symlink() for path in texture_pack.rglob('*'))):
+            raise ValueError('Choose an extracted texture pack title-ID folder containing pack.json')
     info = plistlib.loads((template / 'Info.plist').read_bytes())
     if randomizer_installation:
         if randomizer_test:
@@ -180,6 +193,9 @@ def assemble(installation, template, platform, provisioning, identity, destinati
         raise ValueError('Use the isolated Randomizer test host')
     profile = plistlib.loads(subprocess.check_output(['security', 'cms', '-D', '-i', str(provisioning)]))
     entitlements = signing_entitlements(profile, info['CFBundleIdentifier'], platform)
+    if platform == 'tvos' and not entitlements.get(INCREASED_MEMORY_LIMIT):
+        print('The tvOS profile does not authorize Increased Memory Limit; using the standard memory budget.',
+              file=sys.stderr)
     identities = output('security', 'find-identity', '-v', '-p', 'codesigning')
     allowed = {hashlib.sha1(cert).hexdigest().upper() for cert in profile['DeveloperCertificates']}
     if identity.upper() not in allowed or identity.upper() not in identities:
@@ -195,6 +211,8 @@ def assemble(installation, template, platform, provisioning, identity, destinati
         app = root / 'Payload/OcarinaReTuned.app'
         app.parent.mkdir()
         shutil.copytree(template, app, symlinks=True)
+        if texture_pack is not None:
+            shutil.copytree(texture_pack, app / 'Textures' / texture_pack.name)
         private = app / 'PrivateGame'
         private.mkdir()
         for name in ('code.bin', 'exheader.bin', 'romfs.bin', 'font_coverage.zip'):
@@ -239,7 +257,9 @@ def assemble(installation, template, platform, provisioning, identity, destinati
             shutil.copyfileobj(source, target)
     return {'platform': platform, 'sha256': hashlib.sha256(destination.read_bytes()).hexdigest(),
             'bytes': destination.stat().st_size, 'private_local_artifact': True,
-            'redistributable': False, 'signature': 'deep/strict PASS'}
+            'redistributable': False, 'signature': 'deep/strict PASS',
+            **({'increased_memory_limit': entitlements.get(INCREASED_MEMORY_LIMIT) is True}
+               if platform == 'tvos' else {})}
 
 
 def main():
@@ -250,6 +270,8 @@ def main():
     parser.add_argument('--platform', choices=('ios', 'tvos'), required=True)
     parser.add_argument('--identity', required=True, help='Installed signing certificate SHA-1, not a password')
     parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--texture-pack', type=Path,
+                        help='Bundle a user-provided texture pack in the private signed app')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--randomizer', action='store_true', help='Prepare the Randomizer from the same ROM before signing')
     mode.add_argument('--randomizer-installation', type=Path, help='Prepared Randomizer installation to bundle alongside the normal game')
@@ -285,7 +307,8 @@ def main():
             shutil.copyfile(manifest_path.parent/'seed.json', alternate/'seed.json')
             args.randomizer_installation = alternate
         receipt = assemble(exported, args.template, args.platform, args.provisioning,
-            args.identity, args.output, args.controller_db, randomizer_installation=args.randomizer_installation)
+            args.identity, args.output, args.controller_db, randomizer_installation=args.randomizer_installation,
+            texture_pack=args.texture_pack)
     args.output.with_suffix('.receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print('Private IPA created locally. Keep it private; no upload or installation was performed.')
 

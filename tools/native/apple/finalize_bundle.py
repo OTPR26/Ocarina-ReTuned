@@ -17,6 +17,10 @@ def finalize(app,platform,icons):
     if platform=='ios':
         data['UILaunchScreen']={}
         data['NSMotionUsageDescription']='Use device motion for in-game aiming.'
+    elif platform == 'tvos':
+        # Neutral request for tools that accept an entitlements file at signing.
+        (Path(app)/'tvOS-Memory.entitlements').write_bytes(plistlib.dumps({
+            'com.apple.developer.kernel.increased-memory-limit': True}))
     path.write_bytes(plistlib.dumps(data))
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('app');p.add_argument('platform',choices=['ios','tvos']);p.add_argument('icons');a=p.parse_args();finalize(a.app,a.platform,a.icons)

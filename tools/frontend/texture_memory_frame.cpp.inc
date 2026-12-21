@@ -1,5 +1,14 @@
     if (RetunedFrontend::LimitTextureMemory()) {
-        RetunedFrontend::RefreshTextureMemoryBudget(mFrameCounter);
+        if (mFrameCounter % 120 == 0) {
+            const uint64_t resident = RetunedFrontend::ExpandedTelevisionHardware() ?
+                RetunedFrontend::DecodedTextureBytes.load() +
+                RetunedFrontend::UploadedTextureBytes(mNativePicaTextures, mFrameResources) : 0;
+            const uint64_t previousDecodedBudget = RetunedFrontend::DecodedTextureBudget();
+            RetunedFrontend::RefreshTextureMemoryBudget(mFrameCounter, resident);
+            if (RetunedFrontend::ExpandedTelevisionHardware() &&
+                RetunedFrontend::DecodedTextureBudget() < previousDecodedBudget)
+                ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().TrimDecodedCache();
+        }
         const auto cost = [](const auto& entry) -> uint64_t {
             const auto& texture = entry.second;
             return texture.CustomReplacementApplied ? uint64_t(texture.Width) * texture.Height * 4 : 0;

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -70,17 +71,53 @@ inline bool LimitTextureMemory() {
     return false;
 #endif
 }
-inline constexpr bool FixedTelevisionBudget() {
-#if defined(__APPLE__) && TARGET_OS_TV
-    return true;
+struct TextureMemorySnapshot {
+    uint64_t Physical = 0, Allowance = 0, Process = 0;
+    uint64_t Available = std::numeric_limits<uint64_t>::max();
+    bool ExpandedTelevisionHardware = false;
+};
+
+inline constexpr TextureBudgets TelevisionBaseBudgets{128 * MiB, 256 * MiB};
+inline constexpr uint64_t TelevisionMemoryReserve = 768 * MiB;
+
+inline TextureBudgets SelectTelevisionTextureBudgets(const TextureMemorySnapshot& memory,
+                                                     uint64_t residentTextures = 0) {
+    if (!memory.ExpandedTelevisionHardware || memory.Physical < 7 * GiB ||
+        memory.Allowance < 2304 * MiB || !memory.Process ||
+        memory.Available == std::numeric_limits<uint64_t>::max())
+        return TelevisionBaseBudgets;
+
+    // Include resident textures when measuring available cache capacity, so a
+    // healthy cache does not shrink merely because it is filling up.
+    const uint64_t reclaimable = std::min({residentTextures, memory.Process, memory.Allowance});
+    const uint64_t headroom = memory.Available >= memory.Allowance - reclaimable ?
+        memory.Allowance : memory.Available + reclaimable;
+    if (memory.Available < 512 * MiB || headroom <= TelevisionMemoryReserve)
+        return TelevisionBaseBudgets;
+
+    const uint64_t total = std::min({memory.Physical / 4, memory.Allowance / 3,
+                                    (headroom - TelevisionMemoryReserve) / 2});
+    // Decoded materials have their own half-budget in addition to replacements.
+    const auto aligned = [](uint64_t bytes) { return bytes / (64 * MiB) * (64 * MiB); };
+    return {std::max(TelevisionBaseBudgets.Decoded, aligned(total / 3)),
+            std::max(TelevisionBaseBudgets.Uploaded, aligned(total / 2))};
+}
+
+inline bool ExpandedTelevisionHardware() {
+#if defined(__APPLE__) && TARGET_OS_TV && !TARGET_OS_SIMULATOR
+    static const bool supported = [] {
+        if (!__builtin_available(tvOS 27.3, *)) return false;
+        char model[64]{};
+        size_t length = sizeof(model);
+        return sysctlbyname("hw.machine", model, &length, nullptr, 0) == 0 &&
+               length < sizeof(model) && std::strcmp(model, "AppleTV18,1") == 0;
+    }();
+    return supported;
 #else
     return false;
 #endif
 }
-struct TextureMemorySnapshot {
-    uint64_t Physical = 0, Allowance = 0, Process = 0;
-    uint64_t Available = std::numeric_limits<uint64_t>::max();
-};
+
 inline TextureMemorySnapshot ReadTextureMemorySnapshot() {
     TextureMemorySnapshot result;
 #if defined(__APPLE__)
@@ -102,7 +139,10 @@ inline TextureMemorySnapshot ReadTextureMemorySnapshot() {
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
     if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
         result.Process = info.phys_footprint;
-    result.Allowance = result.Process + result.Available;
+    if (result.Available != std::numeric_limits<uint64_t>::max() &&
+        result.Process <= std::numeric_limits<uint64_t>::max() - result.Available)
+        result.Allowance = result.Process + result.Available;
+    result.ExpandedTelevisionHardware = ExpandedTelevisionHardware();
 #elif defined(__ANDROID__)
     struct sysinfo info{};
     if (sysinfo(&info) == 0) result.Physical = uint64_t(info.totalram) * info.mem_unit;
@@ -126,19 +166,19 @@ struct TextureBudgetState {
     TextureBudgetState() {
         const auto memory = ReadTextureMemorySnapshot();
         Available.store(memory.Available);
-#if defined(__APPLE__) || defined(__ANDROID__)
-        if (!FixedTelevisionBudget()) {
-#if defined(__APPLE__) && !TARGET_OS_IPHONE
-            const auto budget = SelectDesktopTextureBudgets(memory.Physical, memory.Available);
+#if defined(__APPLE__) && TARGET_OS_TV
+        const auto budget = SelectTelevisionTextureBudgets(memory);
+#elif defined(__APPLE__) && !TARGET_OS_IPHONE
+        const auto budget = SelectDesktopTextureBudgets(memory.Physical, memory.Available);
 #elif defined(__ANDROID__)
-            const auto budget = SelectAndroidTextureBudgets(memory.Physical, memory.Available);
+        const auto budget = SelectAndroidTextureBudgets(memory.Physical, memory.Available);
+#elif defined(__APPLE__)
+        const auto budget = SelectMobileTextureBudgets(memory.Physical, memory.Allowance);
 #else
-            const auto budget = SelectMobileTextureBudgets(memory.Physical, memory.Allowance);
+        const auto budget = TelevisionBaseBudgets;
 #endif
-            Decoded.store(budget.Decoded);
-            Uploaded.store(budget.Uploaded);
-        }
-#endif
+        Decoded.store(budget.Decoded);
+        Uploaded.store(budget.Uploaded);
     }
 };
 inline TextureBudgetState& TextureBudgetConfiguration() {
@@ -147,12 +187,19 @@ inline TextureBudgetState& TextureBudgetConfiguration() {
 }
 inline uint64_t DecodedTextureBudget() { return TextureBudgetConfiguration().Decoded.load(); }
 inline uint64_t UploadedTextureBudget() { return TextureBudgetConfiguration().Uploaded.load(); }
-inline void RefreshTextureMemoryBudget(uint64_t frame) {
+inline void RefreshTextureMemoryBudget(uint64_t frame, uint64_t residentTextures = 0) {
     if (!LimitTextureMemory() || frame % 120) return;
     const auto memory = ReadTextureMemorySnapshot();
     auto& state = TextureBudgetConfiguration();
     state.Available.store(memory.Available);
-    if (FixedTelevisionBudget()) return;
+#if defined(__APPLE__) && TARGET_OS_TV
+    const auto budget = SelectTelevisionTextureBudgets(memory, residentTextures);
+    state.Decoded.store(budget.Decoded);
+    state.Uploaded.store(budget.Uploaded);
+    return;
+#else
+    (void)residentTextures;
+#endif
     const uint64_t threshold = std::clamp(memory.Physical / 16, 192 * MiB, 512 * MiB);
     if (memory.Available < threshold) {
         // Shrink once under pressure; grow again only on the next app launch.
@@ -166,12 +213,18 @@ inline void RefreshTextureMemoryBudget(uint64_t frame) {
     }
 }
 inline bool HasTextureAllocationHeadroom(uint64_t requested) {
-    if (!LimitTextureMemory() || FixedTelevisionBudget()) return true;
+    if (!LimitTextureMemory()) return true;
+#if defined(__APPLE__) && TARGET_OS_TV
+    if (!ExpandedTelevisionHardware()) return true;
+    const auto available = os_proc_available_memory();
+    return available >= 384 * MiB && requested <= available - 384 * MiB;
+#else
     uint64_t available = TextureBudgetConfiguration().Available.load();
 #if defined(__APPLE__) && TARGET_OS_IPHONE
     // The per-process limit can change at any time; query it for each upload.
     available = os_proc_available_memory();
 #endif
     return available >= 128 * MiB && requested <= available - 128 * MiB;
+#endif
 }
 }

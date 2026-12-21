@@ -117,6 +117,21 @@ def apply(engine):
         'if (RetunedFrontend::LimitTextureMemory() && mReplacementCache.contains(hash)) mRetunedTextureUse[hash] = ++mRetunedTextureClock;')
     loader.write_text(text)
 
+    pack_header = root / 'include/oot3d/renderer/azahar_texture_pack.h'
+    edit(pack_header, '    void Reload();',
+         '    void Reload();\n    void TrimDecodedCache();')
+    edit(loader, '    AzaharTextureResolveResult PollQueued(uint64_t hash) {',
+         '    void TrimDecodedCache() {\n'
+         '        std::scoped_lock lock(mMutex);\n'
+         '        TrimDecodedTexturesLocked(0);\n'
+         '    }\n\n'
+         '    AzaharTextureResolveResult PollQueued(uint64_t hash) {')
+    edit(loader, 'void AzaharTexturePackRuntime::Reload() {',
+         'void AzaharTexturePackRuntime::TrimDecodedCache() {\n'
+         '    mImpl->TrimDecodedCache();\n'
+         '}\n\n'
+         'void AzaharTexturePackRuntime::Reload() {')
+
     renderer = root / 'include/fast/backends/gfx_vulkan.h'
     edit(renderer, '        uint64_t CustomReplacementHash = 0;',
          '        uint64_t RetunedLastUsedFrame = 0;\n        uint64_t CustomReplacementHash = 0;')

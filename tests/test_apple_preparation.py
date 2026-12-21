@@ -52,6 +52,17 @@ class ApplePreparationTests(unittest.TestCase):
         self.assertEqual(result['keychain-access-groups'], ['TEAM.io.example.game'])
         self.assertFalse(any('icloud' in key for key in result))
 
+    def test_tvos_increased_memory_requires_authorized_boolean(self):
+        key = 'com.apple.developer.kernel.increased-memory-limit'
+        profile = {'Platform': ['tvOS'], 'Entitlements': {
+            'application-identifier': 'TEAM.io.example.game'}}
+        self.assertNotIn(key, apple.signing_entitlements(profile, 'io.example.game', 'tvos'))
+        for value in (False, 'true', ['true']):
+            profile['Entitlements'][key] = value
+            self.assertNotIn(key, apple.signing_entitlements(profile, 'io.example.game', 'tvos'))
+        profile['Entitlements'][key] = True
+        self.assertIs(apple.signing_entitlements(profile, 'io.example.game', 'tvos')[key], True)
+
     def test_cross_target_module_rejects_mac_or_incomplete_exports(self):
         def commands(*args):
             if args[0] == 'lipo':

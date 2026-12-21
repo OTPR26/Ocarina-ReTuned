@@ -34,3 +34,17 @@ class AppleFrontendStagingTests(unittest.TestCase):
             subprocess.run(command, cwd=root, check=True, capture_output=True)
             self.assertEqual(plistlib.loads(info.read_bytes())['CFBundleDisplayName'],
                              'Ocarina ReTuned')
+
+    def test_tvos_host_contains_neutral_memory_entitlement_request(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app = root / 'Game.app'
+            app.mkdir()
+            (app / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'Game'}))
+            (app / 'Game').write_bytes(b'neutral host')
+            icons = root / 'icons.plist'
+            icons.write_bytes(plistlib.dumps({}))
+            subprocess.run([sys.executable, str(ROOT / 'tools/native/apple/finalize_bundle.py'),
+                            str(app), 'tvos', str(icons)], check=True, capture_output=True)
+            entitlements = plistlib.loads((app / 'tvOS-Memory.entitlements').read_bytes())
+            self.assertEqual(entitlements, {'com.apple.developer.kernel.increased-memory-limit': True})
