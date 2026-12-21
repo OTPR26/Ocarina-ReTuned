@@ -119,7 +119,14 @@ def apply(engine):
     inputs=runtime/'oot3d_native_a32_window_input.cpp'
     edit(inputs,'#include "oot3d_native_a32_window_shared.h"','#include "oot3d_native_a32_window_shared.h"\n#include "fast/oot3d/retuned_touch_overlay.h"')
     stage_touch_input(inputs,(source/'touch_input.cpp.inc').read_text())
-    edit(inputs,'  ApplyNativeControlShortcutTouch(host, frame);','  if(RetunedFrontend::SampleTouch(false).Captured)frame.Hid.TouchPressed=false;\n  ApplyNativeControlShortcutTouch(host, frame);')
+    shortcut='  ApplyNativeControlShortcutTouch(host, frame);'
+    previous='  if(RetunedFrontend::SampleTouch(false).Captured)frame.Hid.TouchPressed=false;\n'+shortcut
+    direct=previous+'\n' \
+        '  const auto inventoryTouch=RetunedFrontend::SampleInventoryTouch(guestRefreshWillConsume);\n' \
+        '  if(inventoryTouch.Pressed&&!hostGuiVisible){\n' \
+        '    frame.Hid.TouchX=inventoryTouch.X;frame.Hid.TouchY=inventoryTouch.Y;frame.Hid.TouchPressed=true;\n' \
+        '  }'
+    edit(inputs,previous if previous in inputs.read_text() else shortcut,direct)
     edit(gui,'                    const int buttonIndex =\n                        Oot3dMouseButtonIndex(sdlEvent.button.button);',
          '                    if(sdlEvent.button.which==SDL_TOUCH_MOUSEID && RetunedFrontend::SampleTouch(false).Captured)break;\n                    const int buttonIndex =\n                        Oot3dMouseButtonIndex(sdlEvent.button.button);')
     graphics=engine/'runtime/three_ds_recomp/src/fast/oot3d/graphics_settings_window.cpp'

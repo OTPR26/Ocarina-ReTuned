@@ -35,6 +35,28 @@ inline constexpr std::array<TouchControl,16> TouchLayout{{
  {TouchAction::Move,"",.16f,.72f,.12f},{TouchAction::Look,"",.65f,.72f,.095f}
 }};
 struct TouchSnapshot { uint32_t Buttons=0; float MoveX=0,MoveY=0,LookX=0,LookY=0; bool Captured=false; };
+struct InventoryTouchSample { uint16_t X=0,Y=0; bool Pressed=false; };
+class InventoryTouchState {
+ InventoryTouchSample point;
+ bool held=false,pending=false;
+public:
+ void Update(float x,float y,bool pressed){
+  if(pressed){
+   if(!std::isfinite(x)||!std::isfinite(y)){Reset();return;}
+   point.X=static_cast<uint16_t>(std::clamp(x,0.f,1.f)*319.f+.5f);
+   point.Y=static_cast<uint16_t>(std::clamp(y,0.f,1.f)*239.f+.5f);
+   if(!held)pending=true;
+  }
+  held=pressed;
+ }
+ void Reset(){point={};held=pending=false;}
+ InventoryTouchSample Sample(bool consume){
+  point.Pressed=held||pending;
+  if(consume)pending=false;
+  return point;
+ }
+};
+
 class NativeTouchState {
  uint32_t held=0,pending=0;
  std::map<int,TouchAction> sources;

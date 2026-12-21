@@ -45,6 +45,7 @@ inline constexpr bool TouchPlatform() {
 }
 inline TouchModel MobileTouch;
 inline NativeTouchState NativeTouch;
+inline InventoryTouchState InventoryTouch;
 inline std::mutex TouchMutex;
 inline TouchVisibilityState TouchVisibility{TouchPlatform()};
 inline std::atomic<bool>& TouchEnabled=TouchVisibility.Configured;
@@ -80,7 +81,7 @@ inline void SetTouchActive(bool active) {
 inline int WatchTouch(void*,SDL_Event* event) {
  if(!NativeFrontendEnabled||!TouchPlatform())return 1;
 #if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV)
- if(event->type==SDL_APP_WILLENTERBACKGROUND){std::lock_guard lock(TouchMutex);NativeTouch.Reset();}
+ if(event->type==SDL_APP_WILLENTERBACKGROUND){std::lock_guard lock(TouchMutex);NativeTouch.Reset();InventoryTouch.Reset();}
  return 1;
 #endif
  std::lock_guard lock(TouchMutex);
@@ -115,6 +116,11 @@ inline void InitializeTouch() {
  MenuSize=std::clamp(config->GetFloat("Interface.Scale",1.f),.8f,1.25f);
  Retuned::OutputVolume=Retuned::ValidVolume(config->GetFloat("Audio.Volume",1.f));
  Retuned::OutputMuted=config->GetBool("Audio.Muted",false);
+}
+inline InventoryTouchSample SampleInventoryTouch(bool consume) {
+ std::lock_guard lock(TouchMutex);
+ if(!TouchInventoryOwnsInput()){InventoryTouch.Reset();return {};}
+ return InventoryTouch.Sample(consume);
 }
 inline TouchSnapshot SampleTouch(bool consume) {
  std::lock_guard lock(TouchMutex);

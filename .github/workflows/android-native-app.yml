@@ -78,7 +78,8 @@ jobs:
           g = json.load(open('guest-run.json'))
           assert g['repository']['full_name'] == os.environ['GITHUB_REPOSITORY']
           guest_independent = packaging_only | {
-              'tests/android/TouchLayoutCheck.java', 'tools/frontend/reframed_settings.h',
+              'tests/android/TouchLayoutCheck.java', 'tests/mobile_touch.cpp',
+              'tools/frontend/apply_mobile_frontend.py', 'tools/frontend/touch_model.h', 'tools/frontend/reframed_settings.h',
               'tools/frontend/touch_hud_runtime.h', 'tools/frontend/touch_hud_state.h',
               'tools/frontend/touch_overlay.h', 'tools/native/android/TouchLayout.java',
               'tools/native/android/TouchOverlay.java', 'tools/native/apple/touch_controls.h',

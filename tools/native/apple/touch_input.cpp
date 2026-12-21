@@ -57,6 +57,13 @@ extern "C" JNIEXPORT jint JNICALL Java_org_triaevum_android_TouchOverlay_state(J
 extern "C" JNIEXPORT void JNICALL Java_org_triaevum_android_TouchOverlay_enabled(JNIEnv*,jclass,jboolean enabled){RetunedTouchSetEnabled(enabled);}
 extern "C" JNIEXPORT jfloat JNICALL Java_org_triaevum_android_TouchOverlay_size(JNIEnv*,jclass){return RetunedFrontend::TouchSize.load();}
 extern "C" JNIEXPORT jfloat JNICALL Java_org_triaevum_android_TouchOverlay_sensitivity(JNIEnv*,jclass,jint axis){return axis==0?RetunedFrontend::TouchMoveSensitivity.load():RetunedFrontend::TouchLookSensitivity.load();}
+extern "C" JNIEXPORT void JNICALL Java_org_triaevum_android_TouchOverlay_inventoryTouch(JNIEnv*,jclass,jfloat x,jfloat y,jboolean down){
+ using namespace RetunedFrontend;
+ std::lock_guard lock(TouchMutex);
+ if((!down&&x<0.f&&y<0.f)||!TouchInventoryOwnsInput()){InventoryTouch.Reset();return;}
+ InventoryTouch.Update(x,y,down!=0);
+}
+
 extern "C" JNIEXPORT void JNICALL Java_org_triaevum_android_TouchOverlay_displayMetrics(JNIEnv*,jclass,jfloat density,jfloat height){RetunedFrontend::InstallAndroidTextureFolder();RetunedFrontend::AndroidDisplayDensity=density;RetunedFrontend::AndroidDisplayHeight=height;}
 #endif
 

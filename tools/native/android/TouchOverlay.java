@@ -24,6 +24,8 @@ public final class TouchOverlay extends View {
     private static native void hudDisplay(float width,float height);
     private static native float size();
     private static native float sensitivity(int axis);
+    private static native void inventoryTouch(float x,float y,boolean down);
+    private int inventoryPointer=-1;
     private static native float controlScale(int control);
     private final float[] individualSizes=new float[15];
     private boolean shoulderLabels=false,dragLook=false;
@@ -247,6 +249,8 @@ public final class TouchOverlay extends View {
     }
     public void cancelInputs() {
         for(int i=0;i<fingers.size();i++)fingers.valueAt(i).release();fingers.clear();
+        if(inventoryPointer>=0||guestInventory)inventoryTouch(-1,-1,false);
+        inventoryPointer=-1;
     }
     private void add(int id,String label,float x,float y,float w,float h,int shape) {
         controls.add(new Control(id,label,x,y,w,h,shape));
@@ -398,7 +402,14 @@ public final class TouchOverlay extends View {
             // Buttons must win over the full-screen floating-stick touch regions.
             for(Control c:controls)if(c.shape!=2&&c.pointer<0&&c.bounds.contains(x,y)){chosen=c;break;}
             if(chosen==null)for(Control c:controls)if(c.shape==2&&c.pointer<0&&c.bounds.contains(x,y)&&!(menu&&y<getHeight()*.72f)){chosen=c;break;}
-            if(chosen==null)return fingers.size()>0;
+            if(chosen==null) {
+                if(guestInventory&&inventoryPointer<0){
+                    inventoryPointer=id;
+                    inventoryTouch(x/getWidth(),y/getHeight(),true);
+                    return true;
+                }
+                return fingers.size()>0||inventoryPointer>=0;
+            }
             if(chosen.id==-1){cancelInputs();enabled(!shown);shown=!shown;layoutControls();return true;}
             chosen.pointer=id;chosen.down=true;fingers.put(id,chosen);
             if(chosen.shape==2){chosen.lastX=x;chosen.lastY=y;chosen.lastMove=android.os.SystemClock.uptimeMillis();chosen.cx=(floating||chosen.id!=0)?x:chosen.cx;chosen.cy=(floating||chosen.id!=0)?y:chosen.cy;chosen.move(x,y);}
@@ -407,14 +418,17 @@ public final class TouchOverlay extends View {
         }
         if(action==MotionEvent.ACTION_MOVE) {
             for(int i=0;i<event.getPointerCount();i++) {
-                Control c=fingers.get(event.getPointerId(i));if(c!=null&&c.shape==2)c.move(event.getX(i),event.getY(i));
+                int pointer=event.getPointerId(i);
+                if(pointer==inventoryPointer)inventoryTouch(event.getX(i)/getWidth(),event.getY(i)/getHeight(),true);
+                Control c=fingers.get(pointer);if(c!=null&&c.shape==2)c.move(event.getX(i),event.getY(i));
             }
-            return fingers.size()>0;
+            return fingers.size()>0||inventoryPointer>=0;
         }
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP) {
+            if(id==inventoryPointer){inventoryTouch(0,0,false);inventoryPointer=-1;return true;}
             Control c=fingers.get(id);if(c!=null){c.release();fingers.remove(id);return true;}
         }
         if(action==MotionEvent.ACTION_CANCEL){cancelInputs();return true;}
-        return fingers.size()>0;
+        return fingers.size()>0||inventoryPointer>=0;
     }
 }

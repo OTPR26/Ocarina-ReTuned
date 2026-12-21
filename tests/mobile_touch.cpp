@@ -13,6 +13,20 @@ int main(){
  }
  assert(TouchShoulderAction(5,0,true,false,-1)==-1);
  assert(TouchShoulderAction(5,0,true,true,0)==0);
+ InventoryTouchState inventory;
+ inventory.Update(.5f,.5f,true);
+ inventory.Update(0,0,false);
+ auto tap=inventory.Sample(false);
+ assert(tap.Pressed&&tap.X==160&&tap.Y==120);
+ assert(inventory.Sample(true).Pressed);
+ assert(!inventory.Sample(true).Pressed);
+ inventory.Update(.25f,.75f,true);
+ assert(inventory.Sample(true).Pressed);
+ inventory.Update(1.f,1.f,true);
+ tap=inventory.Sample(true);
+ assert(tap.Pressed&&tap.X==319&&tap.Y==239);
+ inventory.Reset();
+ assert(!inventory.Sample(true).Pressed);
  NativeTouchState releaseState;
  releaseState.SourceButton(105,TouchAction::ItemII,true);
  releaseState.Sample(true);
