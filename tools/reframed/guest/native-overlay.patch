@@ -276,7 +276,7 @@ new file mode 100644
 diff --git a/include/input_remap.h b/include/input_remap.h
 --- a/include/input_remap.h
 +++ b/include/input_remap.h
-@@ -12,3 +12,15 @@
+@@ -12,3 +12,16 @@
  // Called from OoT3D's native HUD menu manager at the point where it would
  // otherwise treat Select as Start and open the Save prompt.
  u32 InputRemap_TryOpenItemsMenu(void* menuManager);
@@ -288,6 +288,7 @@ diff --git a/include/input_remap.h b/include/input_remap.h
 +void InputRemap_OnPausePageActivated(u32 page);
 +u32 InputRemap_IsOcarinaUiOpen(void);
 +u32 InputRemap_IsOcarinaUiReady(void);
++u32 InputRemap_IsOcarinaFreePlay(void);
 +u32 InputRemap_IsSaveMenuOpen(void);
 +u32 InputRemap_IsGameOverUiOpen(void);
 +void InputRemap_CloseOcarinaUi(void);
@@ -2944,7 +2945,7 @@ diff --git a/src/input_remap.c b/src/input_remap.c
 
      // If HID has not advanced to a new sample since our previous injection,
      // clear only the exact sample we created. Never clear a newer physical
-@@ -118,56 +345,673 @@
+@@ -118,56 +345,675 @@
      }
      sSyntheticTouchActive = 0;
 
@@ -3525,6 +3526,7 @@ diff --git a/src/input_remap.c b/src/input_remap.c
 +#endif
 +    if (sOcarinaUiOpen && (rInputCtx.pressed.val & BUTTON_B)) {
 +        InputRemap_CloseOcarinaUi();
++        return;
 +    }
 +    if (sSaveMenuOpen && (rInputCtx.pressed.val & BUTTON_B)) {
 +        if (sSaveOptionsOpen) {
@@ -3648,9 +3650,10 @@ diff --git a/src/input_remap.c b/src/input_remap.c
 +        InputRemap_InjectTouchPoint((TouchPoint){ 290, 222 });
 +        return;
      }
++    if (sOcarinaUiOpen) return;
 
      switch (action) {
-@@ -179,16 +1023,63 @@
+@@ -179,16 +1025,63 @@
              break;
          case CONTROL_ACTION_ITEM_I:
          case CONTROL_ACTION_ITEM_II:
@@ -3716,7 +3719,7 @@ diff --git a/src/input_remap.c b/src/input_remap.c
              } else {
                  InputRemap_ClearButtonMasks(hidPad, gameHeld, gamePressed,
                                              gameReleased, BUTTON_SELECT);
-@@ -198,6 +1089,20 @@
+@@ -198,6 +1091,20 @@
          case CONTROL_ACTION_NONE:
              break;
      }
@@ -3737,7 +3740,7 @@ diff --git a/src/input_remap.c b/src/input_remap.c
  }
 
  u32 InputRemap_TryOpenItemsMenu(void* menuManager) {
-@@ -216,10 +1121,161 @@
+@@ -216,10 +1123,169 @@
          state[0x0D] = 0x0C;
          state[0x17] = 0;
          sItemsMenuOpen = 1;
@@ -3874,6 +3877,14 @@ diff --git a/src/input_remap.c b/src/input_remap.c
 +#endif
 +}
 +
++u32 InputRemap_IsOcarinaFreePlay(void) {
++#if defined(Version_USA) || (defined(Version_EUR) && EUR_SINGLE_SCREEN_PROBE) || (defined(Version_JP) && JP_SINGLE_SCREEN_PROBE) || (defined(Version_TWN) && TWN_SINGLE_SCREEN_PROBE)
++    return InputRemap_IsOcarinaUiReady() && sNativeSongs[0x14 / 4] == 12;
++#else
++    return 0;
++#endif
++}
++
 +u32 InputRemap_IsSaveMenuOpen(void) {
 +    return sSaveMenuOpen;
 +}
@@ -3899,7 +3910,7 @@ diff --git a/src/input_remap.c b/src/input_remap.c
  }
 
  void InputRemap_ApplyVanillaAction(ControlAction action) {
-@@ -233,11 +1289,5 @@
+@@ -233,11 +1299,5 @@
      // the current HID touch sample. Synthesizing a touch here delegates the
      // entire action to the vanilla handler, including hold/release behavior,
      // item-usability rules, contextual Navi/View behavior, and animations.
@@ -5848,7 +5859,7 @@ diff --git a/src/single_screen.c b/src/single_screen.c
 new file mode 100644
 --- /dev/null
 +++ b/src/single_screen.c
-@@ -0,0 +1,1109 @@
+@@ -0,0 +1,1115 @@
 +#include "screen_presentation.h"
 +static unsigned char sDualPreviewClosingClip;
 +#include "common.h"
@@ -6833,6 +6844,12 @@ new file mode 100644
 +        // OoT3D's presentation surface is rotated: X moves the viewport
 +        // vertically and Y moves it horizontally.
 +        SetViewport(0, 240, 240, 160);
++        if (InputRemap_IsOcarinaFreePlay()) {
++            SetScissor(0, 0, 0, 479, 399);
++            DrawOcarinaPanel();
++            SetViewport(0, 0, 480, 400);
++            return;
++        }
 +        // Keep the song grid and the two corner controls below. Replay the
 +        // reference staff and caption directly above this grid; the live
 +        // input staff is positioned separately by ApplyDialogueViewport.
