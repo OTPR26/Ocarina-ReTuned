@@ -92,5 +92,5 @@ def apply(engine):
     memory = runtime / 'include/fast/oot3d/texture_memory_platform.h'
     replace(memory, '#elif defined(__APPLE__)\n    return true;',
         '#elif defined(__APPLE__) || defined(RETUNED_SWITCH_DEKO)\n    return true;')
-    replace(memory, '#if defined(__APPLE__) && TARGET_OS_TV\n    return true;',
-        '#if defined(RETUNED_SWITCH_DEKO) || (defined(__APPLE__) && TARGET_OS_TV)\n    return true;')
+    replace(memory, '#if defined(__APPLE__) && TARGET_OS_TV\n    if (!ExpandedTelevisionHardware()) return true;',
+        '#if defined(RETUNED_SWITCH_DEKO)\n    return true;\n#elif defined(__APPLE__) && TARGET_OS_TV\n    if (!ExpandedTelevisionHardware()) return true;')

@@ -72,6 +72,8 @@ jobs:
                             'tools/native/android/StartupDiagnostics.java',
                             'tools/native/android/retuned_setup_entry.py',
                             'tools/native/apply_desktop_port.py',
+                            'tools/native/switch/deko_backend/settings.py',
+                            'tools/ci/build_remaining_hosts.py',
                             'tests/test_rom_setup.py',
                             'tests/test_android_randomizer_preparation.py'}
           if subprocess.check_output(['git', 'hash-object', 'tools/native/rom_setup.py'], text=True).strip() == '98a0abfff9bdac5887fbdd7e877989457e26dfe3':
