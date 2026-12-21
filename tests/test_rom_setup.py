@@ -1,7 +1,10 @@
 import importlib.util
 import errno
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -122,6 +125,44 @@ class RomSetupTransactions(unittest.TestCase):
                     self.fail('second writer admitted')
             self.assertTrue((self.root / '.rom-setup.lock').exists())
         self.unchanged()
+
+    @unittest.skipUnless(os.name == 'posix', 'Unix advisory locking')
+    def test_interrupted_desktop_setup_recovers_without_removing_user_data(self):
+        script = (
+            'import sys, time; '
+            'sys.path.insert(0, sys.argv[1]); '
+            'from rom_setup import installation_transaction; '
+            'with_context = installation_transaction(sys.argv[2]); '
+            'root, work = with_context.__enter__(); '
+            'print("ready", flush=True); time.sleep(60)'
+        )
+        with subprocess.Popen([sys.executable, '-c', script, str(MODULE.parent), str(self.root)],
+                              stdout=subprocess.PIPE, text=True) as process:
+            try:
+                self.assertEqual(process.stdout.readline().strip(), 'ready')
+                with self.assertRaises(setup.SetupError):
+                    with setup.installation_transaction(self.root):
+                        self.fail('second writer admitted')
+            finally:
+                process.kill()
+                process.wait(timeout=10)
+        self.assertTrue((self.root / '.rom-setup.lock').exists())
+        with setup.installation_transaction(self.root):
+            self.unchanged()
+            self.assertEqual((self.root / 'native-launch.json').read_bytes(), self.old_profile)
+        self.assertFalse((self.root / '.rom-setup.lock').exists())
+
+    @unittest.skipUnless(os.name == 'posix', 'Unix advisory locking')
+    def test_legacy_desktop_lock_recovery_requires_dead_process(self):
+        marker = self.root / '.rom-setup.lock'
+        marker.write_text(json.dumps({'pid': os.getpid(), 'started': 1}))
+        with self.assertRaises(setup.SetupError):
+            with setup.installation_transaction(self.root):
+                self.fail('active legacy writer admitted')
+        with patch.object(setup.os, 'kill', side_effect=ProcessLookupError):
+            with setup.installation_transaction(self.root):
+                self.unchanged()
+        self.assertFalse(marker.exists())
 
     def test_atomic_activation_and_user_preferences_preserved(self):
         with setup.installation_transaction(self.root) as (root, work):

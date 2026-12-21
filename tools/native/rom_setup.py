@@ -240,28 +240,72 @@ def storage_error_message(error, data_root):
 
 
 @contextmanager
-def installation_transaction(data_root):
-    """Serialize setup and never expose partially prepared game data.
+def desktop_preparation_guard(root):
+    """Keep a stable advisory lock for desktop Unix preparation workers."""
+    if os.name != 'posix' or hasattr(sys, 'getandroidapilevel'):
+        yield False
+        return
+    import fcntl
+    path = root / '.desktop-preparation.lock'
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise SetupError('Another game preparation or model import is running.') from error
+        yield True
+    finally:
+        os.close(descriptor)
 
-    Lock files are deliberately not auto-stolen: PID reuse and network file
-    systems make that unsafe. An interrupted setup can be retried after the
-    application explains how to remove its stale lock.
-    """
+
+def recover_desktop_lock(lock):
+    if lock.is_symlink():
+        raise SetupError('Invalid preparation lock file.')
+    try:
+        owner = json.loads(lock.read_text())
+    except FileNotFoundError:
+        return
+    except (ValueError, UnicodeError):
+        return
+    if not isinstance(owner, dict):
+        return
+    # A previous guarded worker cannot still hold the advisory lock.
+    if owner.get('desktop_guard') is True:
+        lock.unlink(missing_ok=True)
+        return
+    # Older releases wrote only the PID. Reclaim a legacy lock only when
+    # that process is definitely absent on this machine.
+    pid = owner.get('pid')
+    if type(pid) is int and pid > 0:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            lock.unlink(missing_ok=True)
+        except (PermissionError, OverflowError):
+            pass
+
+
+@contextmanager
+def installation_transaction(data_root):
+    """Serialize setup and never expose partially prepared game data."""
     root = Path(data_root).expanduser().absolute()
     try:
         root.mkdir(parents=True, exist_ok=True)
         lock = root / '.rom-setup.lock'
-        try:
-            descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError as error:
-            raise SetupError('Another setup is running. If it was interrupted, close the app and remove .rom-setup.lock before retrying.') from error
-        try:
-            with os.fdopen(descriptor, 'w') as stream:
-                json.dump({'pid': os.getpid(), 'started': time.time()}, stream)
-            with tempfile.TemporaryDirectory(prefix='.rom-setup-', dir=root) as temporary:
-                yield root, Path(temporary)
-        finally:
-            lock.unlink(missing_ok=True)
+        with desktop_preparation_guard(root) as guarded:
+            if guarded:
+                recover_desktop_lock(lock)
+            try:
+                descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError as error:
+                raise SetupError('Another setup is running. If it was interrupted, close the app and remove .rom-setup.lock before retrying.') from error
+            try:
+                with os.fdopen(descriptor, 'w') as stream:
+                    json.dump({'pid': os.getpid(), 'started': time.time(), 'desktop_guard': guarded}, stream)
+                with tempfile.TemporaryDirectory(prefix='.rom-setup-', dir=root) as temporary:
+                    yield root, Path(temporary)
+            finally:
+                lock.unlink(missing_ok=True)
     except OSError as error:
         if error.errno not in (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC)):
             raise

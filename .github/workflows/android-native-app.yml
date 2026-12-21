@@ -59,7 +59,7 @@ jobs:
             touch host-changes.txt
           fi
           python - <<'PY'
-          import json, os
+          import json, os, subprocess
           r = json.load(open('host-run.json'))
           assert r['repository']['full_name'] == os.environ['GITHUB_REPOSITORY']
           assert r['head_sha'] == os.environ['HOST_REVISION']
@@ -71,7 +71,11 @@ jobs:
                             'tools/native/android/RomPreparationService.java',
                             'tools/native/android/StartupDiagnostics.java',
                             'tools/native/android/retuned_setup_entry.py',
+                            'tools/native/apply_desktop_port.py',
+                            'tests/test_rom_setup.py',
                             'tests/test_android_randomizer_preparation.py'}
+          if subprocess.check_output(['git', 'hash-object', 'tools/native/rom_setup.py'], text=True).strip() == '98a0abfff9bdac5887fbdd7e877989457e26dfe3':
+              packaging_only.add('tools/native/rom_setup.py')
           allowed = packaging_only | {'.github/workflows/remaining-hosts.yml',
                      'tools/ci/stage_android_preparation.py', 'tools/reframed/guest/native-overlay.patch'}
           assert set(open('host-changes.txt').read().splitlines()) <= allowed
@@ -138,8 +142,14 @@ jobs:
           for file in touch_controls.h touch_controls.mm touch_input.cpp; do
             git show "FETCH_HEAD:tools/native/apple/$file" > "tools/native/apple/$file"
           done
+          # This exact script revision changes only desktop Unix locking.
+          # Keep the Android preparation identity stable until its script changes again.
+          if [ "$(git hash-object tools/native/rom_setup.py)" = 98a0abfff9bdac5887fbdd7e877989457e26dfe3 ]; then
+            git fetch --no-tags --depth=1 origin d09ea247f7f717d8befa04538ca0890b4ba60971
+            git show FETCH_HEAD:tools/native/rom_setup.py > tools/native/rom_setup.py
+          fi
           python tools/ci/stage_android_preparation.py --engine engine --base-apk base.apk --capstone capstone.tar.gz --guest-patch guest-patch/android
-          git restore tools/native/package_macos.py tools/native/prepare_android_app.py tools/native/apple/apple_main.mm tools/native/apple/finalize_bundle.py tools/native/switch/prepare.py tools/native/setup/first_run.cpp tools/native/apple/touch_controls.h tools/native/apple/touch_controls.mm tools/native/apple/touch_input.cpp
+          git restore tools/native/package_macos.py tools/native/prepare_android_app.py tools/native/apple/apple_main.mm tools/native/apple/finalize_bundle.py tools/native/switch/prepare.py tools/native/setup/first_run.cpp tools/native/apple/touch_controls.h tools/native/apple/touch_controls.mm tools/native/apple/touch_input.cpp tools/native/rom_setup.py
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

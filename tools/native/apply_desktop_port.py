@@ -7,6 +7,67 @@ from apply_common_port import apply as common
 
 REVISION = '17218b0cfdb944645bb5cde5249f313dca7e53ce'
 
+def apply_windows_borderless(root):
+    backend = Path(root) / 'runtime/three_ds_recomp'
+    header = backend / 'include/fast/backends/gfx_sdl.h'
+    window = backend / 'src/fast/backends/gfx_sdl2.cpp'
+    patches = [
+        (header, '    bool mExclusiveDisplayModeConfigured = false;',
+         '    bool mExclusiveDisplayModeConfigured = false;\n'
+         '#ifdef _WIN32\n    bool mRetunedBorderless = false;\n#endif'),
+        (window, '    if (on && (windowedFullscreen ||',
+         '''#ifdef _WIN32
+    // Borderless is a desktop-sized ordinary window, so capture and overlay
+    // applications can use the windowed presentation path.
+    if (on && windowedFullscreen) {
+        SDL_Rect bounds{};
+        if (SDL_GetDisplayBounds(display_in_use < 0 ? 0 : display_in_use, &bounds) != 0) {
+            SPDLOG_ERROR("Failed to get borderless window bounds: {}", SDL_GetError());
+            return;
+        }
+        SDL_RestoreWindow(mWnd);
+        SDL_SetWindowResizable(mWnd, SDL_FALSE);
+        SDL_SetWindowBordered(mWnd, SDL_FALSE);
+        if ((SDL_GetWindowFlags(mWnd) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_BORDERLESS)) !=
+            SDL_WINDOW_BORDERLESS) {
+            SDL_SetWindowBordered(mWnd, SDL_TRUE);
+            SDL_SetWindowResizable(mWnd, SDL_TRUE);
+            SPDLOG_ERROR("Failed to enter borderless window mode.");
+            return;
+        }
+        SDL_SetWindowPosition(mWnd, bounds.x, bounds.y);
+        SDL_SetWindowSize(mWnd, bounds.w, bounds.h);
+        mRetunedBorderless = true;
+        mFullScreen = true;
+        mExclusiveDisplayModeConfigured = false;
+        if (call_callback && mOnFullscreenChanged != nullptr) {
+            mOnFullscreenChanged(true);
+        }
+        return;
+    }
+    if (!on && mRetunedBorderless) {
+        SDL_SetWindowBordered(mWnd, SDL_TRUE);
+        SDL_SetWindowResizable(mWnd, SDL_TRUE);
+        mRetunedBorderless = false;
+    }
+#endif
+    if (on && (windowedFullscreen ||'''),
+        (window, '    const Uint32 fullscreenFlags =\n        SDL_GetWindowFlags(mWnd) & SDL_WINDOW_FULLSCREEN_DESKTOP;',
+         '''#ifdef _WIN32
+    if (mRetunedBorderless) return true;
+#endif
+    const Uint32 fullscreenFlags =
+        SDL_GetWindowFlags(mWnd) & SDL_WINDOW_FULLSCREEN_DESKTOP;'''),
+    ]
+    for path, before, after in patches:
+        source = path.read_text()
+        if after in source:
+            continue
+        if source.count(before) != 1:
+            raise ValueError('Windows borderless context changed: ' + str(path))
+        path.write_text(source.replace(before, after))
+
+
 def apply_windows_link_options(root):
     """Use MSVC linker switches only with the MSVC-compatible driver."""
     path = Path(root) / 'CMake/oot3d/game.cmake'
@@ -32,6 +93,7 @@ def apply(root, portable_windows=False):
         raise ValueError('Unexpected runtime revision')
     common(root)
     apply_windows_link_options(root)
+    apply_windows_borderless(root)
     # A cross-build runs the dependency manager on the build machine.
     automate = root / 'CMake/automate-vcpkg.cmake'
     source = automate.read_text()
