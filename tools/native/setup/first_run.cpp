@@ -5,12 +5,15 @@
 #include "macos_profile.h"
 #include <SDL.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_impl_sdl2.h>
 #include <imgui_impl_opengl3.h>
 #include <nlohmann/json.hpp>
 #include "fast/oot3d/retuned_interface_font.h"
 #include "fast/oot3d/retuned_artwork.h"
 #include "fast/oot3d/retuned_frontend_state.h"
+#include "fast/oot3d/retuned_blue_style.h"
+#include "fast/oot3d/retuned_startup_layout.h"
 #include <stb_image.h>
 #include <atomic>
 #include <chrono>
@@ -318,7 +321,7 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS,SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,2);
-    SDL_Window* window=SDL_CreateWindow("Ocarina ReTuned - Setup",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,600,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|SDL_WINDOW_ALLOW_HIGHDPI);
+    SDL_Window* window=SDL_CreateWindow("Ocarina ReTuned",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,600,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|SDL_WINDOW_ALLOW_HIGHDPI);
     if(!window){SDL_Quit();throw std::runtime_error(SDL_GetError());}
     SDL_SetWindowMinimumSize(window,760,540);
     auto context=SDL_GL_CreateContext(window);
@@ -333,12 +336,11 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
     ImFontConfig font;font.FontDataOwnedByAtlas=false;
     const ImWchar ranges[]={0x20,0xFF,0x2000,0x206F,0};
     io.Fonts->AddFontFromMemoryTTF(RetunedFrontend::InterfaceFont,sizeof(RetunedFrontend::InterfaceFont),22*density,&font,ranges);
-    ImFont* heading=io.Fonts->AddFontFromMemoryTTF(RetunedFrontend::InterfaceBold,sizeof(RetunedFrontend::InterfaceBold),40*density,&font,ranges);
+    ImFont* heading=io.Fonts->AddFontFromMemoryTTF(RetunedFrontend::InterfaceHeading,sizeof(RetunedFrontend::InterfaceHeading),32*density,&font,ranges);
+    ImFont* display=io.Fonts->AddFontFromMemoryTTF(RetunedFrontend::InterfaceDisplay,sizeof(RetunedFrontend::InterfaceDisplay),32*density,&font,ranges);
     io.FontGlobalScale=1/density;
     ImGui_ImplSDL2_InitForOpenGL(window,context);ImGui_ImplOpenGL3_Init("#version 150");
-    auto& style=ImGui::GetStyle();style.WindowRounding=0;style.FrameRounding=10;style.FramePadding={18,14};
-    style.Colors[ImGuiCol_WindowBg]={0,0,0,1};style.Colors[ImGuiCol_Text]={.95f,.96f,1,1};
-    style.Colors[ImGuiCol_Button]={.08f,.17f,.30f,1};style.Colors[ImGuiCol_ButtonHovered]={.12f,.28f,.48f,1};style.Colors[ImGuiCol_ButtonActive]={.16f,.35f,.58f,1};
+    RetunedFrontend::BlueStyle(ImGui::GetStyle());
     GLuint art=0;int artWidth=0,artHeight=0,components=0;
     if(auto* pixels=stbi_load_from_memory(RetunedFrontend::OcarinaArtwork,sizeof(RetunedFrontend::OcarinaArtwork),&artWidth,&artHeight,&components,4)){
         glGenTextures(1,&art);glBindTexture(GL_TEXTURE_2D,art);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,artWidth,artHeight,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);stbi_image_free(pixels);
@@ -347,6 +349,7 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
     auto preparationStarted=std::chrono::steady_clock::now();
     int preparationStep=1;
     long long previousDuration=-1,stageStartedAt=0;
+    bool showPreparation=requested || existingReady || reusableInputs;
     bool close=false,success=false;std::string selected;char pathText[8192]{};Path progress=root/"setup-progress.json", cancel=root/"setup-cancel";
 #if !defined(_WIN32) && !defined(__APPLE__)
     RomBrowser romBrowser;
@@ -367,7 +370,7 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
     while(!close) {
         SDL_Event event;while(SDL_PollEvent(&event)){ImGui_ImplSDL2_ProcessEvent(&event);
             if(event.type==SDL_QUIT&&!running)close=true;
-            if(event.type==SDL_DROPFILE){if(!running){selected=event.drop.file;std::snprintf(pathText,sizeof(pathText),"%s",selected.c_str());}SDL_free(event.drop.file);}}
+            if(event.type==SDL_DROPFILE){if(!running){showPreparation=true;selected=event.drop.file;std::snprintf(pathText,sizeof(pathText),"%s",selected.c_str());}SDL_free(event.drop.file);}}
         if(running){try {
             const auto update=Read(progress);status=update.at("message").get<std::string>();
             const auto stage=update.value("stage",std::string{});
@@ -379,21 +382,76 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
         if(finished.exchange(false)){running=false;if(worker.joinable())worker.join();success=result==0&&std::filesystem::is_regular_file(profile)&&(requiredIdentity.empty()||PreparedIdentityMatches(profile,requiredIdentity));if(success)close=true;else if(status.empty())status="Setup did not finish. Your existing files are unchanged.";}
         ImGui_ImplOpenGL3_NewFrame();ImGui_ImplSDL2_NewFrame();ImGui::NewFrame();
         ImGui::SetNextWindowPos({0,0});ImGui::SetNextWindowSize(io.DisplaySize);
-        ImGui::Begin("Setup",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings);
-        const float margin=40;ImGui::SetCursorPos({margin,50});ImGui::PushFont(heading);ImGui::TextUnformatted("Ocarina ReTuned");ImGui::PopFont();
-        if(art){ImGui::SetCursorPos({io.DisplaySize.x-180,35});ImGui::Image((ImTextureID)(intptr_t)art,{140,140});}
-        ImGui::SetCursorPos({margin,120});ImGui::TextUnformatted(existingReady?"Update game preparation":"First-time setup");ImGui::Spacing();
-        ImGui::SetCursorPosX(margin);
-        if(ImGui::BeginChild("Setup status",{io.DisplaySize.x-margin*2,running?38.f:120.f},false))
-            ImGui::TextWrapped("%s",status.c_str());
-        ImGui::EndChild();
+        ImGui::Begin("Ocarina ReTuned / Startup",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings);
+        const float width=io.DisplaySize.x, height=io.DisplaySize.y;
+        const float unit=std::clamp(height/600.f,.9f,1.6f);
+        const float margin=std::min(40.f*unit,width*.05f);
+        if(art) {
+            const float size=.375f*std::min(height*.78f,width*.54f);
+            ImGui::GetWindowDrawList()->AddImage((ImTextureID)(intptr_t)art,
+                {width*.30f-size*.5f,height*.55f-size*.5f},
+                {width*.30f+size*.5f,height*.55f+size*.5f});
+        }
+        ImGui::PushFont(display);
+        ImGui::SetCursorPos({width-margin-ImGui::CalcTextSize("Ocarina ReTuned").x,30.f*unit});
+        ImGui::TextUnformatted("Ocarina ReTuned");
+        ImGui::PopFont();
+        ImGui::SetCursorPos({width-margin-ImGui::CalcTextSize("Ocarina of Time 3D").x,68.f*unit});
+        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark),"Ocarina of Time 3D");
+        ImGui::SetCursorPos({28.f*unit,height-44.f*unit});
+        ImGui::SetWindowFontScale(.7f);
+        ImGui::TextDisabled("OCARINA RETUNED  -  v%s", RetunedFrontend::PreviewVersion);
+        ImGui::SetWindowFontScale(1.f);
+        if(!showPreparation) {
+            const auto menu=RetunedFrontend::StartupLayout(width,height,unit,ImGui::GetFontSize(),false,false);
+            ImGui::PushFont(heading);
+            auto button=[&](const char* label,int row) {
+                ImGui::SetCursorPos({width-margin-menu.Width,menu.Top+row*(menu.Height+menu.Gap)});
+                ImGui::PushStyleColor(ImGuiCol_NavCursor,ImVec4(0,0,0,0));
+                const bool pressed=ImGui::InvisibleButton(label,{menu.Width,menu.Height},ImGuiButtonFlags_EnableNav);
+                ImGui::PopStyleColor();
+                auto* draw=ImGui::GetWindowDrawList();
+                const auto min=ImGui::GetItemRectMin(), max=ImGui::GetItemRectMax();
+                if(ImGui::IsItemHovered() || ImGui::IsItemFocused() || ImGui::IsItemActive()) {
+                    const int firstVertex=draw->VtxBuffer.Size;
+                    draw->AddRectFilled(min,max,ImGui::GetColorU32(ImGuiCol_ButtonHovered),8.f*unit,ImDrawFlags_RoundCornersRight);
+                    for(int i=firstVertex;i<draw->VtxBuffer.Size;++i) {
+                        auto& vertex=draw->VtxBuffer[i];
+                        const float fade=std::clamp((vertex.pos.x-min.x)/(max.x-min.x),0.f,1.f);
+                        const auto alpha=static_cast<ImU32>((vertex.col>>IM_COL32_A_SHIFT)*fade+.5f);
+                        vertex.col=(vertex.col & ~IM_COL32_A_MASK)|(alpha<<IM_COL32_A_SHIFT);
+                    }
+                }
+                const auto text=ImGui::CalcTextSize(label);
+                draw->AddText({max.x-12.f*unit-text.x,min.y+(menu.Height-text.y)*.5f},ImGui::GetColorU32(ImGuiCol_Text),label);
+                return pressed;
+            };
+            if(button("Setup",0))showPreparation=true;
+            if(ImGui::IsWindowAppearing())ImGui::SetItemDefaultFocus();
+            ImGui::BeginDisabled();
+            button("Settings",1);
+            ImGui::EndDisabled();
+            if(button("About",2))ImGui::OpenPopup("About Ocarina ReTuned");
+            ImGui::PopFont();
+            if(ImGui::BeginPopupModal("About Ocarina ReTuned",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+                ImGui::TextUnformatted("Ocarina ReTuned");
+                ImGui::TextDisabled("%s",RetunedFrontend::PreviewVersion);
+                if(ImGui::Button("Done"))ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+        } else {
+        const float panelWidth=std::min(width*.54f, width-2*margin);
+        ImGui::SetCursorPos({width-margin-panelWidth,108.f*unit});
+        ImGui::BeginChild("Preparation",{panelWidth,height-160.f*unit},false);
+        ImGui::PushFont(heading);
+        ImGui::TextUnformatted(existingReady?"Update game preparation":"Setup");
+        ImGui::PopFont();
+        ImGui::TextWrapped("%s",status.c_str());
         if(running){
-            ImGui::SetCursorPos({margin,185});
-            ImGui::ProgressBar(static_cast<float>(preparationStep-1)/9.f,{io.DisplaySize.x-margin*2,12},"");
+            const float percent=static_cast<float>(preparationStep-1)/9.f;
+            ImGui::ProgressBar(percent,{-1.f,12.f});
             const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-preparationStarted).count();
-            ImGui::SetCursorPos({margin,210});
-            ImGui::Text("Step %d of 9  |  Elapsed %lld min %lld sec",preparationStep,static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
-            ImGui::SetCursorPos({margin,237});
+            ImGui::Text("Elapsed %lld min %lld sec",static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
             const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
             const auto remaining=previousDuration>0&&stageStartedAt>0?previousDuration-(now-stageStartedAt):-1;
             if(remaining<0)ImGui::TextUnformatted("Calculating time estimate…");
@@ -404,8 +462,7 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
                 ImGui::Text("About %lld–%lld min left in this step",low,high);
             }
         }
-        ImGui::SetCursorPos({margin,280});ImGui::BeginDisabled(running||!hasKit);ImGui::SetNextItemWidth(io.DisplaySize.x-margin*2);ImGui::InputTextWithHint("##rom","ROM file - choose or drag it here",pathText,sizeof(pathText));
-        ImGui::SetCursorPosX(margin);
+        ImGui::Spacing();ImGui::BeginDisabled(running||!hasKit);ImGui::SetNextItemWidth(-1.f);ImGui::InputTextWithHint("##rom","ROM file - choose or drag it here",pathText,sizeof(pathText));
         if(ImGui::Button("Choose ROM...")){
 #if !defined(_WIN32) && !defined(__APPLE__)
             romBrowser.Begin();
@@ -413,23 +470,25 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
             auto chosen=ChooseRom();if(!chosen.empty())std::snprintf(pathText,sizeof(pathText),"%s",chosen.c_str());
 #endif
         }
-        ImGui::SameLine();ImGui::BeginDisabled(!pathText[0]);if(ImGui::Button("Prepare game"))beginPreparation(false);
+        ImGui::BeginDisabled(!pathText[0]);if(ImGui::Button("Prepare game"))beginPreparation(false);
         ImGui::EndDisabled();
-        if(reusableInputs){ImGui::SameLine();if(ImGui::Button("Update prepared game"))beginPreparation(true);}
+        if(reusableInputs){if(ImGui::Button("Update prepared game"))beginPreparation(true);}
         ImGui::EndDisabled();
 #if !defined(_WIN32) && !defined(__APPLE__)
         auto chosen=romBrowser.Draw();if(!chosen.empty())std::snprintf(pathText,sizeof(pathText),"%s",chosen.c_str());
 #endif
-        ImGui::SetCursorPos({margin,io.DisplaySize.y-115});ImGui::PushTextWrapPos(io.DisplaySize.x-margin);ImGui::TextDisabled("Preparation stays on your computer. Saves and controller settings are preserved.");ImGui::TextDisabled("%s",bundledWindowsTools?"The included tools prepare your game. This can take several minutes.":"The first build can take several minutes and requires local C++ build tools.");ImGui::PopTextWrapPos();
-        ImGui::SetCursorPosX(margin);
+        ImGui::Spacing();
+        ImGui::TextWrapped("Preparation stays on your computer. Saves and controller settings are preserved.");
+        ImGui::TextDisabled("%s",bundledWindowsTools?"The included tools prepare your game.":"The first build requires local C++ build tools.");
         if(running){if(ImGui::Button("Cancel setup")){std::ofstream request(cancel);request<<"cancel";status="Cancelling after the current preparation stage...";}}
         else {
             if(existingReady && !requiredUpdate && ImGui::Button("Continue with existing game")){success=true;close=true;}
-            if(existingReady)ImGui::SameLine();
-            if(ImGui::Button("Close"))close=true;
+            if(ImGui::Button("Back"))showPreparation=false;
+        }
+        ImGui::EndChild();
         }
         ImGui::End();
-        ImGui::Render();SDL_GL_GetDrawableSize(window,&pixelWidth,&pixelHeight);glViewport(0,0,pixelWidth,pixelHeight);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());SDL_GL_SwapWindow(window);
+        ImGui::Render();SDL_GL_GetDrawableSize(window,&pixelWidth,&pixelHeight);glViewport(0,0,pixelWidth,pixelHeight);glClearColor(.031f,.027f,.051f,1);glClear(GL_COLOR_BUFFER_BIT);ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());SDL_GL_SwapWindow(window);
     }
     if(worker.joinable())worker.join();std::filesystem::remove(cancel);if(controller)SDL_GameControllerClose(controller);
     if(art)glDeleteTextures(1,&art);

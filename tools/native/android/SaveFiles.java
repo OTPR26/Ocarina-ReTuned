@@ -26,6 +26,25 @@ public final class SaveFiles {
         if(!path.startsWith(external)&&!path.startsWith(internal))throw new IOException("This custom launch profile uses an unsupported save path");return root;
     }
     static Uri folder(Context c){String value=prefs(c).getString("tree","");return value.isEmpty()?null:Uri.parse(value);}
+    public static String folderLabel(Context context) {
+        Uri tree = folder(context);
+        if (tree == null) return "App save folder (default)";
+        try {
+            String id = android.provider.DocumentsContract.getTreeDocumentId(tree);
+            if ("com.android.externalstorage.documents".equals(tree.getAuthority())) {
+                int separator = id.indexOf(':');
+                if (separator >= 0) {
+                    String volume = id.substring(0, separator);
+                    String path = id.substring(separator + 1);
+                    String name = "primary".equals(volume) ? "Internal storage" : "Storage " + volume;
+                    return path.isEmpty() ? name : name + "/" + path;
+                }
+            }
+            return tree.getAuthority() + " / " + id;
+        } catch (IllegalArgumentException invalid) {
+            return tree.toString();
+        }
+    }
     public static String status(){return status;}
     static void status(String text){status=text;}
     static void baseline(Context c,Map<String,byte[]> files){if(!prefs(c).edit().putString("baseline",SaveFilesCore.digest(files)).commit())throw new IllegalStateException("Could not save folder sync state");}
@@ -61,5 +80,24 @@ public final class SaveFiles {
     static String message(Exception e){return e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
     public static void open(android.app.Activity activity){open(activity,"");}
     public static void open(android.app.Activity activity,String action){activity.runOnUiThread(()->activity.startActivity(new Intent(activity,SaveFilesActivity.class).putExtra("return-to-caller",true).putExtra("action",action)));}
-    public static void launch(android.app.Activity activity){activity.startActivity(new Intent(activity,SaveFilesActivity.class).putExtra("launch-game",true));activity.finish();}
+    public static void launch(android.app.Activity activity) {
+        WORK.execute(() -> {
+            String failure = null;
+            try { prepare(activity); }
+            catch (Exception error) { failure = "Save operation failed: " + message(error); }
+            final String problem = failure;
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (problem == null)
+                    activity.startActivity(new Intent().setClassName(activity.getPackageName(),
+                        "org.triaevum.android.RetunedGameActivity"));
+                else {
+                    status(problem);
+                    activity.startActivity(new Intent(activity, SaveFilesActivity.class)
+                        .putExtra("launch-error", problem));
+                }
+                activity.finish();
+            });
+        });
+    }
 }

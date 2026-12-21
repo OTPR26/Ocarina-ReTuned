@@ -73,7 +73,13 @@ inline void DrawAndroidSaveFiles(){
  ImGui::TextWrapped("Transfer ordinary Citra/Azahar game saves or select a folder for Syncthing. Save states are separate.");
  auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());auto activity=static_cast<jobject>(SDL_AndroidGetActivity());
  if(env&&activity){
-  auto type=env->GetObjectClass(activity);auto method=env->GetMethodID(type,"retunedSaveFilesStatus","()Ljava/lang/String;");
+  auto type=env->GetObjectClass(activity);
+  auto folder=env->GetMethodID(type,"retunedSaveFolder","()Ljava/lang/String;");
+  auto path=folder?static_cast<jstring>(env->CallObjectMethod(activity,folder)):nullptr;
+  if(env->ExceptionCheck())env->ExceptionClear();
+  else if(path){const char* text=env->GetStringUTFChars(path,nullptr);if(text){ImGui::TextWrapped("Save folder: %s",text);env->ReleaseStringUTFChars(path,text);}}
+  if(path)env->DeleteLocalRef(path);
+  auto method=env->GetMethodID(type,"retunedSaveFilesStatus","()Ljava/lang/String;");
   auto value=method?static_cast<jstring>(env->CallObjectMethod(activity,method)):nullptr;
   if(env->ExceptionCheck())env->ExceptionClear();
   else if(value){const char* text=env->GetStringUTFChars(value,nullptr);if(text){if(*text)ImGui::TextWrapped("%s",text);env->ReleaseStringUTFChars(value,text);}}

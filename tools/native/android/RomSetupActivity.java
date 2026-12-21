@@ -32,7 +32,10 @@ public class RomSetupActivity extends Activity {
         }
     };
     private boolean busy, registered, starting, ignorePreviousStatus, driverChecked;
+    private static final int STARTUP_BACKGROUND = Color.rgb(8, 7, 13);
     private TextView driverStatus;
+    private ScrollView preparationPanel;
+    private LinearLayout startupMenu;
     private boolean requiredUpdate, automaticUpdate, pendingAutomaticUpdate, handingOff;
     private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -99,25 +102,23 @@ public class RomSetupActivity extends Activity {
                 StartupDiagnostics.prefs(this).getBoolean("pending", false)) StartupDiagnostics.retry(this);
         if (StartupDiagnostics.recover(this)) return;
         if (!getIntent().getBooleanExtra("reprepare-rom", false) && GameSession.resume(this)) return;
-        LinearLayout check = new LinearLayout(this); check.setOrientation(LinearLayout.VERTICAL);
-        check.setPadding(dp(24),dp(24),dp(24),dp(24)); check.setBackgroundColor(Color.BLACK);
-        TextView status = text("Checking graphics compatibility…",18,false); driverStatus=status; check.addView(status);
-        Button drivers = button("Choose custom driver");
-        drivers.setOnClickListener(v -> GraphicsDriver.choose(this)); check.addView(drivers);
-        Button system = button("Use system driver");
-        system.setOnClickListener(v -> { GraphicsDriver.useSystem(this); recreate(); }); check.addView(system);
-        StartupDiagnostics.addNotice(this, check);
-        setContentView(check);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(STARTUP_BACKGROUND));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN |
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         try {
-            GraphicsDriver.check(this,GraphicsDriver.read(this),result -> {
-                if(isDestroyed() || isFinishing())return;
-                if(result.containsKey("error")){status.setText(result.getString("error"));return;}
-                driverChecked=true; showSetup(state); if(!handingOff)resumeSetup();
+            GraphicsDriver.check(this, GraphicsDriver.read(this), result -> {
+                if (isDestroyed() || isFinishing()) return;
+                String error = result.getString("error");
+                driverChecked = error == null;
+                showSetup(state, error);
+                if (driverChecked && !handingOff) resumeSetup();
             });
-        } catch(Exception error) { status.setText("The selected graphics driver is unavailable. Select System driver to recover."); }
+        } catch (Exception error) {
+            showSetup(state, "The selected graphics driver is unavailable. Select System driver to recover.");
+        }
     }
 
-    private void showSetup(Bundle state) {
+    private void showSetup(Bundle state, String driverError) {
         StartupDiagnostics.stage(this, "launcher / checking prepared ROM");
         boolean updating = ready(this);
         boolean requested = getIntent().getBooleanExtra("reprepare-rom", false);
@@ -128,29 +129,78 @@ public class RomSetupActivity extends Activity {
             try { requiredUpdate = !updating || !PreparationUpdate.current(this); }
             catch (Exception error) { requiredUpdate = true; checkError = "The preparation manifest is incomplete. Install the complete app package and try again."; }
         }
-        if (updating && !requested && !running && !requiredUpdate) { launchGame(); return; }
+        if (driverChecked && updating && !requested && !running && !requiredUpdate) { launchGame(); return; }
         automaticUpdate = requiredUpdate && !requested;
-        pendingAutomaticUpdate = automaticUpdate && !running && state == null && checkError == null && hasLocalInputs();
+        pendingAutomaticUpdate = driverChecked && automaticUpdate && !running && state == null && checkError == null && hasLocalInputs();
         ignorePreviousStatus = !running && (requested || requiredUpdate);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.HORIZONTAL); root.setBackgroundColor(Color.BLACK); root.setPadding(dp(24), dp(24), dp(24), dp(24));
-        ImageView art = new ImageView(this); art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        art.setScaleX(.5f); art.setScaleY(.5f);
-        try (InputStream input = getAssets().open("retuned/ocarina-illustration.png")) { art.setImageDrawable(android.graphics.drawable.Drawable.createFromStream(input, null)); }
-        catch (Exception ignored) { }
-        boolean narrow = getResources().getConfiguration().screenWidthDp < 600;
-        if (!narrow) root.addView(art, new LinearLayout.LayoutParams(0, -1, .40f));
-        ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true); root.addView(scroll, new LinearLayout.LayoutParams(0, -1, .60f));
-        LinearLayout panel = new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(20), 0, 0, 0); scroll.addView(panel);
-        add(panel, text("Ocarina ReTuned", 34, true), 0);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(STARTUP_BACKGROUND);
+        ImageView art = new ImageView(this);
+        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        try (InputStream input = getAssets().open("retuned/ocarina-illustration.png")) {
+            art.setImageDrawable(android.graphics.drawable.Drawable.createFromStream(input, null));
+        } catch (IOException ignored) { }
+        root.addView(art, new FrameLayout.LayoutParams(1, 1));
+
+        LinearLayout title = new LinearLayout(this);
+        title.setOrientation(LinearLayout.VERTICAL);
+        title.setGravity(Gravity.END);
+        TextView name = text("Ocarina ReTuned", 34, true);
+        title.addView(name);
+        TextView subtitle = text("Ocarina of Time 3D", 18, false);
+        subtitle.setTextColor(Color.rgb(125, 171, 242));
+        title.addView(subtitle);
+        FrameLayout.LayoutParams titlePosition = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
+        titlePosition.setMargins(dp(24), dp(20), dp(24), 0);
+        root.addView(title, titlePosition);
+
+        startupMenu = new LinearLayout(this);
+        startupMenu.setOrientation(LinearLayout.VERTICAL);
+        root.addView(startupMenu, new FrameLayout.LayoutParams(1, -2, Gravity.RIGHT | Gravity.BOTTOM));
+        Button setup = startupButton("Setup");
+        setup.setOnClickListener(view -> showPreparationPanel());
+        startupMenu.addView(setup);
+        Button settings = startupButton("Settings");
+        settings.setOnClickListener(view -> new android.app.AlertDialog.Builder(this)
+            .setTitle("Settings").setItems(new String[]{"Manage save files", "Choose custom driver", "Use system driver", "Error report"},
+                (dialog, index) -> {
+                    if(index == 0) SaveFiles.open(this);
+                    else if(index == 1) GraphicsDriver.choose(this);
+                    else if(index == 2) { GraphicsDriver.useSystem(this); recreate(); }
+                    else StartupDiagnostics.showReport(this);
+                }).show());
+        startupMenu.addView(settings);
+        Button about = startupButton("About");
+        about.setOnClickListener(view -> new android.app.AlertDialog.Builder(this)
+            .setTitle("Ocarina ReTuned").setMessage("Ocarina of Time 3D").setPositiveButton("Done", null).show());
+        startupMenu.addView(about);
+        TextView version = text("OCARINA RETUNED", 15, false);
+        try {
+            version.setText("OCARINA RETUNED  -  v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName + " Preview");
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
+        version.setTextSize(10);
+        version.setTextColor(Color.rgb(153, 161, 176));
+        FrameLayout.LayoutParams footer = new FrameLayout.LayoutParams(-2, -2, Gravity.LEFT | Gravity.BOTTOM);
+        footer.setMargins(dp(24), 0, 0, dp(14));
+        root.addView(version, footer);
+
+        preparationPanel = new ScrollView(this);
+        preparationPanel.setFillViewport(true);
+        root.addView(preparationPanel, new FrameLayout.LayoutParams(1, 1, Gravity.RIGHT | Gravity.BOTTOM));
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        preparationPanel.addView(panel);
         boolean recoveryNotice = StartupDiagnostics.addNotice(this, panel);
-        add(panel, text(updating || requiredUpdate ? "Game preparation" : "First-time setup", 22, false), 12);
+        add(panel, text(updating || requiredUpdate ? "Update game preparation" : "Setup", 22, false), 0);
         message = text("Choose your clean, decrypted Ocarina of Time 3D USA or European ROM (.3ds or .cci). Preparation runs entirely on this device. First-time setup can take some time.", 18, false); add(panel, message, 12);
         if (updating || requiredUpdate) message.setText(hasLocalInputs()
             ? "Apply the latest game fixes using the game inputs already on this device. Your saves, textures, and settings are preserved."
             : "This upgrade needs your ROM once to update the prepared game. Your saves, textures, and settings are preserved.");
         if (checkError != null) message.setText(checkError);
+        if (driverError != null) message.setText(driverError);
+        driverStatus = message;
         spinner = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); spinner.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(111, 168, 255))); spinner.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(28, 44, 66))); spinner.setMax(PreparationProgress.MAX); spinner.setIndeterminate(false); spinner.setMinimumHeight(dp(12)); spinner.setVisibility(View.GONE); add(panel, spinner, 14);
         progressDetails = text("", 17, false); progressDetails.setVisibility(View.GONE); add(panel, progressDetails, 8);
         update = button("Update prepared game");
@@ -173,8 +223,55 @@ public class RomSetupActivity extends Activity {
             add(panel, diagnostics, 12);
         }
         Button driver = button("Choose custom driver"); driver.setOnClickListener(view -> { if(!busy)GraphicsDriver.choose(this); }); add(panel, driver, 12);
-        setContentView(root); choose.requestFocus();
+        if (!driverChecked) { choose.setEnabled(false); update.setEnabled(false); start.setVisibility(View.GONE); }
+        root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right-left == oldRight-oldLeft && bottom-top == oldBottom-oldTop) return;
+            int width = right-left, height = bottom-top;
+            int size = Math.round(.375f * Math.min(height*.78f, width*.54f));
+            FrameLayout.LayoutParams artwork = new FrameLayout.LayoutParams(size, size);
+            artwork.leftMargin = Math.round(width*.30f-size*.5f);
+            artwork.topMargin = Math.round(height*.55f-size*.5f);
+            art.setLayoutParams(artwork);
+            int margin = Math.min(dp(24), Math.round(width*.05f));
+            FrameLayout.LayoutParams menu = new FrameLayout.LayoutParams(Math.round(width*.44f), -2, Gravity.RIGHT | Gravity.BOTTOM);
+            menu.setMargins(0, 0, margin, dp(35));
+            startupMenu.setLayoutParams(menu);
+            FrameLayout.LayoutParams content = new FrameLayout.LayoutParams(Math.round(width*.54f),
+                Math.max(dp(100), height-title.getBottom()-dp(40)), Gravity.RIGHT | Gravity.BOTTOM);
+            content.setMargins(0, 0, margin, dp(18));
+            preparationPanel.setLayoutParams(content);
+        });
+        preparationPanel.setVisibility(View.GONE);
+        setContentView(root);
+        if (requested || requiredUpdate || running || driverError != null) showPreparationPanel();
+        else setup.requestFocus();
         StartupDiagnostics.stage(this, "ROM chooser ready");
+    }
+
+    private Button startupButton(String label) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        InterfaceTypography.button(button, true);
+        button.setTextColor(Color.WHITE);
+        button.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        button.setPadding(dp(12), 0, dp(12), 0);
+        button.setMinimumHeight(dp(44));
+        GradientDrawable highlight = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[]{Color.TRANSPARENT, Color.rgb(20, 61, 104)});
+        highlight.setCornerRadii(new float[]{0,0,dp(7),dp(7),dp(7),dp(7),0,0});
+        android.graphics.drawable.StateListDrawable background = new android.graphics.drawable.StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_focused}, highlight);
+        background.addState(new int[]{android.R.attr.state_pressed}, highlight);
+        background.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        button.setBackground(background);
+        return button;
+    }
+
+    private void showPreparationPanel() {
+        startupMenu.setVisibility(View.GONE);
+        preparationPanel.setVisibility(View.VISIBLE);
+        if (driverChecked) choose.requestFocus();
     }
 
     private void beginUpdate() {
@@ -216,8 +313,8 @@ public class RomSetupActivity extends Activity {
         update.setVisibility(!busy && hasLocalInputs() ? View.VISIBLE : View.GONE);
         choose.setVisibility(busy ? View.GONE : View.VISIBLE);
         choose.setText(complete ? "Prepare ROM again" : "Choose ROM");
-        if (complete && automaticUpdate && canLaunch()) launchGame();
-        if (complete) start.requestFocus();
+        if (complete && canLaunch()) launchGame();
+        if (complete && !handingOff) start.requestFocus();
     }
     private void updateProgressDetails() {
         if (progressDetails == null || latestProgress == null) return;
@@ -291,5 +388,5 @@ public class RomSetupActivity extends Activity {
         if (registered) { unregisterReceiver(statusReceiver); registered = false; }
         super.onPause();
     }
-    @Override public void onBackPressed() { if (!driverChecked) super.onBackPressed(); else if (busy) requestCancel(); else if (canLaunch()) launchGame(); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if (!driverChecked) super.onBackPressed(); else if (busy) requestCancel(); else if (canLaunch()) launchGame(); else if (preparationPanel != null && preparationPanel.getVisibility() == View.VISIBLE) { preparationPanel.setVisibility(View.GONE); startupMenu.setVisibility(View.VISIBLE); startupMenu.getChildAt(0).requestFocus(); } else super.onBackPressed(); }
 }

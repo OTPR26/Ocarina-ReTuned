@@ -311,7 +311,8 @@ tasks.named("preBuild") { dependsOn("stampPreparationIdentity") }
         ('void retunedOpenSaveFiles(', '    public void retunedOpenSaveFiles(String action){SaveFiles.open(this,action);}'),
         ('void retunedOpenRomPreparation()', '    private boolean retunedOpeningPreparation;\n    public void retunedOpenRomPreparation(){runOnUiThread(()->{retunedOpeningPreparation=true;startActivity(new android.content.Intent(this,RomPreparationActivity.class).putExtra("reprepare-rom",true));finish();});}'),
         ('void retunedOpenPlayerModels()', '    public void retunedOpenPlayerModels(){runOnUiThread(()->{retunedOpeningPreparation=true;startActivity(new android.content.Intent(this,PlayerModelsActivity.class));finish();});}'),
-        ('String retunedSaveFilesStatus()', '    public String retunedSaveFilesStatus(){return SaveFiles.status();}')):
+        ('String retunedSaveFilesStatus()', '    public String retunedSaveFilesStatus(){return SaveFiles.status();}'),
+        ('String retunedSaveFolder()', '    public String retunedSaveFolder(){return SaveFiles.folderLabel(this);}')):
         if signature not in text:text=text.replace('    private TextureFolder retunedTextures;', method+'\n    private TextureFolder retunedTextures;')
     text = text.replace('    public void retunedOpenRomPreparation(){runOnUiThread(()->{startActivity(new android.content.Intent(this,TriAevumActivity.class).putExtra("reprepare-rom",true));finish();});}',
         '    private boolean retunedOpeningPreparation;\n    public void retunedOpenRomPreparation(){runOnUiThread(()->{retunedOpeningPreparation=true;startActivity(new android.content.Intent(this,RomPreparationActivity.class).putExtra("reprepare-rom",true));finish();});}')

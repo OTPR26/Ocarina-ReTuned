@@ -16,9 +16,9 @@ import java.util.*;
 /** Available before gameplay; file replacement never happens in a running guest session. */
 public final class SaveFilesActivity extends Activity {
     private static final int IMPORT=4620,EXPORT=4621,FOLDER=4622;
-    private long generation=0;private boolean busy=false;private TextView message;private final List<Button> buttons=new ArrayList<>(),customButtons=new ArrayList<>();
+    private long generation=0;private boolean busy=false;private TextView message, selectedFolder;private final List<Button> buttons=new ArrayList<>(),customButtons=new ArrayList<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final Runnable refresh=new Runnable(){public void run(){if(message!=null)message.setText(SaveFiles.status());for(Button b:customButtons)b.setVisibility(SaveFiles.folder(SaveFilesActivity.this)==null?View.GONE:View.VISIBLE);handler.postDelayed(this,500);}};
+    private final Runnable refresh=new Runnable(){public void run(){if(message!=null)message.setText(SaveFiles.status());if(selectedFolder!=null)selectedFolder.setText("Save folder: "+SaveFiles.folderLabel(SaveFilesActivity.this));for(Button b:customButtons)b.setVisibility(SaveFiles.folder(SaveFilesActivity.this)==null?View.GONE:View.VISIBLE);handler.postDelayed(this,500);}};
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setFitsSystemWindows(true);scroll.setBackgroundColor(Color.rgb(8,14,20));
@@ -26,6 +26,7 @@ public final class SaveFilesActivity extends Activity {
         text(panel,"Ocarina ReTuned — Save files",22);
         text(panel,"Import Citra/Azahar in-game saves, or export a ZIP. Save states are separate.",17);
         text(panel,"For Syncthing, choose a folder such as Documents/ReTuned Saves. Changes load when you reopen the app; new in-game saves copy back automatically. Play on one synced device at a time.",17);
+        selectedFolder=text(panel,"Save folder: "+SaveFiles.folderLabel(this),16);
         message=text(panel,"",16);
         button(panel,"Import saves",()->picker(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),IMPORT));
         button(panel,"Export saves",()->picker(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Ocarina-ReTuned-Saves.zip"),EXPORT));
@@ -41,6 +42,8 @@ public final class SaveFilesActivity extends Activity {
         button(panel,getIntent().getBooleanExtra("return-to-caller",false)?"Done":"Continue to startup",this::prepareAndLaunch);
         setContentView(scroll);
         SaveFiles.status(SaveFiles.folder(this)==null?"Using the app save folder.":"A custom save folder is selected. Folder access uses Android's document permission.");
+        String launchError=getIntent().getStringExtra("launch-error");
+        if(launchError!=null)SaveFiles.status(launchError);
         if(state==null&&getIntent().getBooleanExtra("launch-game",false))prepareAndLaunch();
         else if(state==null){String action=getIntent().getStringExtra("action");int index="import".equals(action)?0:"export".equals(action)?1:"folder".equals(action)?2:-1;if(index>=0)handler.post(()->buttons.get(index).performClick());}
     }
