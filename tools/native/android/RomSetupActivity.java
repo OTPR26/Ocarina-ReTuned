@@ -35,7 +35,7 @@ public class RomSetupActivity extends Activity {
     private static final int STARTUP_BACKGROUND = Color.rgb(8, 7, 13);
     private TextView driverStatus;
     private ScrollView preparationPanel;
-    private LinearLayout startupMenu;
+    private LinearLayout startupMenu, preparationOptions;
     private boolean requiredUpdate, automaticUpdate, pendingAutomaticUpdate, handingOff;
     private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -148,10 +148,12 @@ public class RomSetupActivity extends Activity {
         title.setOrientation(LinearLayout.VERTICAL);
         title.setGravity(Gravity.END);
         TextView name = text("Ocarina ReTuned", 34, true);
-        title.addView(name);
+        name.setGravity(Gravity.RIGHT);
+        title.addView(name, new LinearLayout.LayoutParams(-1, -2));
         TextView subtitle = text("Ocarina of Time 3D", 18, false);
         subtitle.setTextColor(Color.rgb(125, 171, 242));
-        title.addView(subtitle);
+        subtitle.setGravity(Gravity.RIGHT);
+        title.addView(subtitle, new LinearLayout.LayoutParams(-1, -2));
         FrameLayout.LayoutParams titlePosition = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
         titlePosition.setMargins(dp(24), dp(20), dp(24), 0);
         root.addView(title, titlePosition);
@@ -215,17 +217,20 @@ public class RomSetupActivity extends Activity {
         }); add(panel, choose, 18);
         start = button(updating ? "Back to startup" : "Continue to startup"); start.setVisibility(updating && !requiredUpdate ? View.VISIBLE : View.GONE); start.setOnClickListener(view -> launchGame()); add(panel, start, 12);
         cancel = button("Cancel setup"); cancel.setVisibility(View.GONE); cancel.setOnClickListener(view -> requestCancel()); add(panel, cancel, 12);
-        Button saves = button("Manage save files"); saves.setOnClickListener(view -> { if(!busy)SaveFiles.open(this); }); add(panel, saves, 12);
-        add(panel, text("Your original ROM, saves, and controller settings will not be replaced.", 15, false), 18);
+        preparationOptions = new LinearLayout(this);
+        preparationOptions.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(preparationOptions);
+        Button saves = button("Manage save files"); saves.setOnClickListener(view -> { if(!busy)SaveFiles.open(this); }); add(preparationOptions, saves, 12);
+        add(preparationOptions, text("Your original ROM, saves, and controller settings will not be replaced.", 15, false), 18);
         if (!recoveryNotice) {
             Button diagnostics = button("Error report");
             diagnostics.setOnClickListener(view -> StartupDiagnostics.showReport(this));
-            add(panel, diagnostics, 12);
+            add(preparationOptions, diagnostics, 12);
         }
-        Button driver = button("Choose custom driver"); driver.setOnClickListener(view -> { if(!busy)GraphicsDriver.choose(this); }); add(panel, driver, 12);
+        Button driver = button("Choose custom driver"); driver.setOnClickListener(view -> { if(!busy)GraphicsDriver.choose(this); }); add(preparationOptions, driver, 12);
         Button system = button("Use system driver");
         system.setOnClickListener(view -> { if(!busy) { GraphicsDriver.useSystem(this); recreate(); } });
-        add(panel, system, 12);
+        add(preparationOptions, system, 12);
         if (!driverChecked) { choose.setEnabled(false); update.setEnabled(false); start.setVisibility(View.GONE); }
         root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (right-left == oldRight-oldLeft && bottom-top == oldBottom-oldTop) return;
@@ -315,23 +320,23 @@ public class RomSetupActivity extends Activity {
         start.setVisibility(!busy && canLaunch() ? View.VISIBLE : View.GONE);
         update.setVisibility(!busy && hasLocalInputs() ? View.VISIBLE : View.GONE);
         choose.setVisibility(busy ? View.GONE : View.VISIBLE);
+        preparationOptions.setVisibility(busy ? View.GONE : View.VISIBLE);
         choose.setText(complete ? "Prepare ROM again" : "Choose ROM");
         if (complete && canLaunch()) launchGame();
         if (complete && !handingOff) start.requestFocus();
     }
     private void updateProgressDetails() {
-        if (progressDetails == null || latestProgress == null) return;
+        if (progressDetails == null) return;
         long now = System.currentTimeMillis();
-        long started = latestProgress.optLong("started_at", now);
-        long elapsed = Math.max(0, (busy ? now : latestProgress.optLong("updated_at", now)) - started);
-        String stage = latestProgress.optString("stage");
-        String step = PreparationProgress.step(stage);
-        String detail = step;
-        if (latestProgress.has("started_at"))
-            detail += (detail.isEmpty() ? "" : " · ") + "Elapsed " + PreparationProgress.duration(elapsed);
+        long started = latestProgress == null ? requestedAt : latestProgress.optLong("started_at", now);
+        long elapsed = started == 0 ? 0 : Math.max(0, (busy || latestProgress == null ? now : latestProgress.optLong("updated_at", now)) - started);
+        int percent = Math.round(100f * spinner.getProgress() / spinner.getMax());
+        String detail = percent + "%  ·  Elapsed " + PreparationProgress.duration(elapsed);
         if (busy) {
-            long remaining = PreparationProgress.remaining(Math.max(0, now - latestProgress.optLong("stage_started_at", now)),
-                latestProgress.optLong("completed", -1), latestProgress.optLong("total", -1), latestProgress.optLong("previous_duration", -1));
+            long remaining = latestProgress == null ? -1 : PreparationProgress.remaining(
+                Math.max(0, now - latestProgress.optLong("stage_started_at", now)),
+                latestProgress.optLong("completed", -1), latestProgress.optLong("total", -1),
+                latestProgress.optLong("previous_duration", -1));
             detail += "\n" + PreparationProgress.estimate(remaining);
         }
         progressDetails.setText(detail); progressDetails.setVisibility(View.VISIBLE);
