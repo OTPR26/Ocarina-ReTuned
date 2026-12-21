@@ -23,6 +23,7 @@ public final class TouchOverlay extends View {
     private static native void hudScale(int slot,float scale);
     private static native void hudDisplay(float width,float height);
     private static native float size();
+    private static native float sensitivity(int axis);
     private static native float controlScale(int control);
     private final float[] individualSizes=new float[15];
     private boolean shoulderLabels=false,dragLook=false;
@@ -34,7 +35,7 @@ public final class TouchOverlay extends View {
     private final SparseArray<Control> fingers=new SparseArray<>();
     private boolean menu=true, shown=true, configured=true, ready=false, blockedByMenu=false, floating=true, extras=false, itemIcons=false;
     private int faceLayout=0, jumpMode=0;
-    private boolean layoutEditing=false, dual=false;
+    private boolean layoutEditing=false, dual=false, guestInventory=false;
     private TouchLayout placement=new TouchLayout(), savedPlacement;
     private String profile="single";
     private final RectF dpadBounds=new RectF();
@@ -227,11 +228,13 @@ public final class TouchOverlay extends View {
             if(id==2&&dragLook){
                 long now=android.os.SystemClock.uptimeMillis();
                 float density=getResources().getDisplayMetrics().density;
-                x=TouchLayout.dragAxis(px-lastX,now-lastMove,density);y=TouchLayout.dragAxis(py-lastY,now-lastMove,density);
+                float gain=sensitivity(id);
+                x=TouchLayout.dragAxis(px-lastX,now-lastMove,density,gain);
+                y=TouchLayout.dragAxis(py-lastY,now-lastMove,density,gain);
                 lastX=px;lastY=py;lastMove=now;
                 axis(id,Math.round(x*32767));axis(id+1,Math.round(y*32767));return;
             }
-            float radius=75*unit*individualSizes[sizeIndex(this)]*.68f;
+            float radius=TouchLayout.stickRadius(75*unit*individualSizes[sizeIndex(this)]*.68f,sensitivity(id));
             x=(px-cx)/radius;y=(py-cy)/radius;
             float length=(float)Math.hypot(x,y);if(length>1){x/=length;y/=length;}
             axis(id,Math.round(x*32767));axis(id+1,Math.round(y*32767));
@@ -258,7 +261,7 @@ public final class TouchOverlay extends View {
             android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             left+=safe.left;right+=safe.right;bottom+=safe.bottom;top+=safe.top;
         }
-        if(blockedByMenu&&!layoutEditing)return;
+        if((blockedByMenu||guestInventory)&&!layoutEditing)return;
         if(shown||layoutEditing) {
             {
                 float sw=63*unit,sh=34.5f*unit,gap=10*unit;
@@ -317,6 +320,7 @@ public final class TouchOverlay extends View {
             if(current!=lastState || controlSize!=scale || sizesChanged) {
                 displayMetrics(getResources().getDisplayMetrics().density,getHeight());
                 shoulderLabels=(current&8192)!=0;dragLook=(current&16384)!=0;jumpMode=(current>>10)&3;itemIcons=(current&256)!=0;extras=(current&128)!=0;controlSize=scale;blockedByMenu=(current&32)!=0;floating=(current&64)!=0;faceLayout=(current>>3)&3;
+                guestInventory=(current&32768)!=0;
                 boolean nextDual=(current&4096)!=0;
                 if(nextDual!=dual||lastState==-1) {
                     if(layoutEditing)finishEditing(false);
@@ -328,7 +332,7 @@ public final class TouchOverlay extends View {
             }
         } catch(UnsatisfiedLinkError notLoaded) {postInvalidateOnAnimation();return;}
         if(layoutEditing){drawEditor(canvas);postInvalidateOnAnimation();return;}
-        if(!ready||blockedByMenu){postInvalidateOnAnimation();return;}
+        if(!ready||blockedByMenu||guestInventory){postInvalidateOnAnimation();return;}
         float alpha=opacity();
         if(alpha!=lastOpacity){lastOpacity=alpha;opacityFilter=new ColorMatrixColorFilter(new ColorMatrix(new float[]{1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,alpha/.28f,0}));}
         paint.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
@@ -373,7 +377,8 @@ public final class TouchOverlay extends View {
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
         if(layoutEditing)return editTouch(event);
-        if(!ready||blockedByMenu)return false;
+        if(!ready||blockedByMenu||guestInventory)return false;
+        if((state()&32768)!=0){cancelInputs();return false;}
         int action=event.getActionMasked(),index=event.getActionIndex(),id=event.getPointerId(index);
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
             float x=event.getX(index),y=event.getY(index);Control chosen=null;

@@ -25,10 +25,16 @@ final class TouchLayout {
         centers.put(key, new float[]{Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))});
     }
     /** Swipe velocity in density-independent pixels; a stationary finger produces no camera input. */
-    static float dragAxis(float delta, long elapsedMillis, float density) {
+    static float validSensitivity(float value) {
+        return Float.isFinite(value) ? Math.max(.5f, Math.min(2f, value)) : 1f;
+    }
+    static float stickRadius(float radius, float sensitivity) {
+        return radius / validSensitivity(sensitivity);
+    }
+    static float dragAxis(float delta, long elapsedMillis, float density, float sensitivity) {
         if(!Float.isFinite(delta)||!Float.isFinite(density)||density<=0)return 0;
         float seconds=Math.max(.008f,elapsedMillis/1000f);
-        return Math.max(-1,Math.min(1,delta/seconds/(600*density)));
+        return Math.max(-1,Math.min(1,delta/seconds/(600*density)*validSensitivity(sensitivity)));
     }
     TouchLayout copy() { return decode(encode()); }
     String encode() {

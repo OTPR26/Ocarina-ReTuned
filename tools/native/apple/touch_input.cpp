@@ -49,13 +49,14 @@ extern "C" JNIEXPORT void JNICALL Java_org_triaevum_android_TouchOverlay_button(
 extern "C" JNIEXPORT void JNICALL Java_org_triaevum_android_TouchOverlay_axis(JNIEnv*,jclass,jint axis,jint value) {RetunedTouchSetAxis(axis,value);}
 extern "C" JNIEXPORT jint JNICALL Java_org_triaevum_android_TouchOverlay_state(JNIEnv*,jclass) {
  using namespace RetunedFrontend;
- return (TouchShoulderLabels.load()?8192:0)|(TouchDragLook.load()?16384:0)|(AndroidGuestDualActive.load()?4096:0)|(NativeFrontendEnabled?1:0)|(TouchHostMenu.load()?2:0)|(TouchVisibility.ControlsVisible()?4:0)|(TouchVisibility.ButtonVisible()?512:0)|((TouchHostMode.load()==0?TouchManualJumpMode.load():0)<<10)|(TouchFaceLayout.load()<<3)|(TouchHostMode.load()!=0?32:0)|(TouchFloating.load()?64:0)|(TouchExtraShoulders.load()?128:0)|(TouchHudActive.load()&&TouchHudLive.load()?256:0);
+ return (TouchInventoryOwnsInput()?32768:0)|(TouchShoulderLabels.load()?8192:0)|(TouchDragLook.load()?16384:0)|(AndroidGuestDualActive.load()?4096:0)|(NativeFrontendEnabled?1:0)|(TouchHostMenu.load()?2:0)|(TouchVisibility.ControlsVisible()?4:0)|(TouchVisibility.ButtonVisible()?512:0)|((TouchHostMode.load()==0?TouchManualJumpMode.load():0)<<10)|(TouchFaceLayout.load()<<3)|(TouchHostMode.load()!=0?32:0)|(TouchFloating.load()?64:0)|(TouchExtraShoulders.load()?128:0)|(TouchHudActive.load()&&TouchHudLive.load()?256:0);
 }
 #endif
 
 #ifdef __ANDROID__
 extern "C" JNIEXPORT void JNICALL Java_org_triaevum_android_TouchOverlay_enabled(JNIEnv*,jclass,jboolean enabled){RetunedTouchSetEnabled(enabled);}
 extern "C" JNIEXPORT jfloat JNICALL Java_org_triaevum_android_TouchOverlay_size(JNIEnv*,jclass){return RetunedFrontend::TouchSize.load();}
+extern "C" JNIEXPORT jfloat JNICALL Java_org_triaevum_android_TouchOverlay_sensitivity(JNIEnv*,jclass,jint axis){return axis==0?RetunedFrontend::TouchMoveSensitivity.load():RetunedFrontend::TouchLookSensitivity.load();}
 extern "C" JNIEXPORT void JNICALL Java_org_triaevum_android_TouchOverlay_displayMetrics(JNIEnv*,jclass,jfloat density,jfloat height){RetunedFrontend::InstallAndroidTextureFolder();RetunedFrontend::AndroidDisplayDensity=density;RetunedFrontend::AndroidDisplayHeight=height;}
 #endif
 

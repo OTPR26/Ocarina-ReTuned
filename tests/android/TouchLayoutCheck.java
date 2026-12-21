@@ -3,14 +3,22 @@ package org.triaevum.android;
 public final class TouchLayoutCheck {
     static void require(boolean value) { if (!value) throw new AssertionError(); }
     public static void main(String[] args) {
-        require(TouchLayout.dragAxis(0,16,2)==0);
-        require(Math.abs(TouchLayout.dragAxis(12,20,2)-.5f)<.0001f);
-        require(TouchLayout.dragAxis(12,20,2)==TouchLayout.dragAxis(6,20,1));
-        require(TouchLayout.dragAxis(24,40,2)==TouchLayout.dragAxis(12,20,2));
-        require(TouchLayout.dragAxis(-1200,1,2)==-1);
-        require(TouchLayout.dragAxis(1200,1,2)==1);
-        require(TouchLayout.dragAxis(Float.NaN,1,2)==0);
-        require(TouchLayout.dragAxis(12,0,0)==0);
+        require(TouchLayout.dragAxis(0,16,2,1f)==0);
+        require(Math.abs(TouchLayout.dragAxis(12,20,2,1f)-.5f)<.0001f);
+        require(TouchLayout.dragAxis(12,20,2,1f)==TouchLayout.dragAxis(6,20,1,1f));
+        require(TouchLayout.dragAxis(24,40,2,1f)==TouchLayout.dragAxis(12,20,2,1f));
+        require(TouchLayout.dragAxis(-1200,1,2,1f)==-1);
+        require(TouchLayout.dragAxis(1200,1,2,1f)==1);
+        require(TouchLayout.dragAxis(Float.NaN,1,2,1f)==0);
+        require(TouchLayout.dragAxis(12,0,0,1f)==0);
+        require(TouchLayout.stickRadius(80, 1f)==80);
+        require(TouchLayout.stickRadius(80, 2f)==40);
+        require(TouchLayout.stickRadius(80, .5f)==160);
+        require(TouchLayout.stickRadius(80, Float.NaN)==80);
+        require(TouchLayout.dragAxis(12,20,2,.5f)==.25f);
+        require(TouchLayout.dragAxis(12,20,2,2f)==1f);
+        require(TouchLayout.dragAxis(-1200,1,2,2f)==-1f);
+
         TouchLayout original = new TouchLayout();
         original.set("a", .8f, .6f);
         original.set("dpad", .2f, .3f);

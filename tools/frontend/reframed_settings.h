@@ -149,8 +149,14 @@ class Settings {
     }
     void Apply(Oot3dNativeGame::NativeA32Process& process) {
         std::lock_guard lock(mMutex);
+        auto& memory=process.Memory();
+        uint8_t touchPause=0,touchInstrument=0;
+        const bool touchLayoutKnown=NativeTouchHud.Ready() &&
+            memory.Read8(NativeTouchHud.PauseLayout,&touchPause) &&
+            memory.Read8(NativeTouchHud.OcarinaLayout,&touchInstrument);
+        TouchGuestInventory=touchLayoutKnown && touchPause!=0;
         if(!mReady){GameSave.SetAvailable(false);GameSave.SetDialog(false);NativeLowerUiReady=false;InvalidateCheats();return;}
-        auto& memory=process.Memory();uint32_t context=0;
+        uint32_t context=0;
         if(!memory.Read32(mBridge.at("context_pointer").get<uint32_t>(),&context) || !context){GameSave.SetAvailable(false);GameSave.SetDialog(false);NativeLowerUiReady=false;InvalidateCheats();return;}
         const auto save=mBridge.at("save_context").get<uint32_t>();
         uint16_t health=0;uint32_t pause=0;uint8_t type=0,subtype=0;
@@ -213,10 +219,7 @@ class Settings {
             }
             TouchHudPreset=mHudPresetApplied>=0?mHudPresetApplied:0;
             // Native inventory/instrument controls retain their original meaning.
-            uint8_t touchPause=1,touchInstrument=1;
-            const bool jumpGameplay=NativeTouchHud.Ready() &&
-                memory.Read8(NativeTouchHud.PauseLayout,&touchPause) &&
-                memory.Read8(NativeTouchHud.OcarinaLayout,&touchInstrument) && !touchPause && !touchInstrument;
+            const bool jumpGameplay=touchLayoutKnown && !touchPause && !touchInstrument;
             TouchManualJumpMode=jumpGameplay && mManualJumpApplied>=0?mManualJumpApplied:0;
             const bool touchHud=NativeTouchHud.Ready()&&TouchHudActive.load();
             if(HasGroupSizes())for(size_t i=0;i<mGroupSizes.size();++i) {

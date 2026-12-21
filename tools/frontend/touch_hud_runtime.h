@@ -89,6 +89,7 @@ struct TouchHudBridge {
 inline TouchHudBridge NativeTouchHud;
 inline std::vector<uint32_t> InitializeTouchHudBridge(const std::filesystem::path& manifest) {
  NativeTouchHud={};
+ TouchGuestInventory=false;
 #if defined(__IOS__) || defined(__ANDROID__)
  std::ifstream input(manifest);nlohmann::json root;input>>root;
  if(!root.contains("reframed_frontend")||!root["reframed_frontend"].contains("touch_hud"))return {};

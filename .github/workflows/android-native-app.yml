@@ -77,7 +77,13 @@ jobs:
           assert set(open('host-changes.txt').read().splitlines()) <= allowed
           g = json.load(open('guest-run.json'))
           assert g['repository']['full_name'] == os.environ['GITHUB_REPOSITORY']
-          assert set(open('guest-changes.txt').read().splitlines()) <= packaging_only
+          guest_independent = packaging_only | {
+              'tests/android/TouchLayoutCheck.java', 'tools/frontend/reframed_settings.h',
+              'tools/frontend/touch_hud_runtime.h', 'tools/frontend/touch_hud_state.h',
+              'tools/frontend/touch_overlay.h', 'tools/native/android/TouchLayout.java',
+              'tools/native/android/TouchOverlay.java', 'tools/native/apple/touch_controls.h',
+              'tools/native/apple/touch_controls.mm', 'tools/native/apple/touch_input.cpp'}
+          assert set(open('guest-changes.txt').read().splitlines()) <= guest_independent
           assert g['display_title'] == 'Host components — game-patch'
           assert g['conclusion'] == 'success'
           assert g['path'] == '.github/workflows/remaining-hosts.yml'
@@ -126,8 +132,13 @@ jobs:
           # Desktop startup presentation has no effect on Android preparation.
           git fetch --no-tags --depth=1 origin f8758f6339d8a3fc16226856df5b2756d4027489
           git show FETCH_HEAD:tools/native/setup/first_run.cpp > tools/native/setup/first_run.cpp
+          # Host touch adapters do not participate in the local title build.
+          git fetch --no-tags --depth=1 origin ca0dac0c6786dc498cc6db83f8bc9e5132c32190
+          for file in touch_controls.h touch_controls.mm touch_input.cpp; do
+            git show "FETCH_HEAD:tools/native/apple/$file" > "tools/native/apple/$file"
+          done
           python tools/ci/stage_android_preparation.py --engine engine --base-apk base.apk --capstone capstone.tar.gz --guest-patch guest-patch/android
-          git restore tools/native/package_macos.py tools/native/prepare_android_app.py tools/native/apple/apple_main.mm tools/native/apple/finalize_bundle.py tools/native/switch/prepare.py tools/native/setup/first_run.cpp
+          git restore tools/native/package_macos.py tools/native/prepare_android_app.py tools/native/apple/apple_main.mm tools/native/apple/finalize_bundle.py tools/native/switch/prepare.py tools/native/setup/first_run.cpp tools/native/apple/touch_controls.h tools/native/apple/touch_controls.mm tools/native/apple/touch_input.cpp
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

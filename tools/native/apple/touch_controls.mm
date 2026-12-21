@@ -45,6 +45,7 @@ Sint16 ClampAxis(CGFloat value) {
 
 static float sIndividualSizes[15]={1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
 static BOOL sShoulderLabels=NO,sDragLook=NO;
+static float sMoveSensitivity=1.f,sLookSensitivity=1.f;
 static NSArray<NSString*>* ControlKeys(){return @[@"A",@"B",@"X",@"Y",@"L",@"R",@"ZL",@"ZR",@"Start",@"Settings",@"D-pad",@"Move",@"Look",@"Eye",@"Map"];}
 CGFloat sArtworkOpacity=.28;
 CGFloat ArtworkAlpha(CGFloat alpha){return MIN(1.0,alpha*sArtworkOpacity/.28);}
@@ -287,8 +288,8 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
 - (void)updateForPoint:(CGPoint)point {
     if(self.dragLook){
         NSTimeInterval now=NSProcessInfo.processInfo.systemUptime,seconds=MAX(.008,now-self.lastMove);
-        SetVirtualAxis(self.controllerAxisX,ClampAxis((point.x-self.lastPoint.x)/seconds/600.0*SDL_MAX_SINT16));
-        SetVirtualAxis(self.controllerAxisY,ClampAxis((point.y-self.lastPoint.y)/seconds/600.0*SDL_MAX_SINT16));
+        SetVirtualAxis(self.controllerAxisX,ClampAxis((point.x-self.lastPoint.x)/seconds/600.0*sLookSensitivity*SDL_MAX_SINT16));
+        SetVirtualAxis(self.controllerAxisY,ClampAxis((point.y-self.lastPoint.y)/seconds/600.0*sLookSensitivity*SDL_MAX_SINT16));
         self.lastPoint=point;self.lastMove=now;
         NSUInteger generation=++self.dragGeneration;
         __weak RetunedTouchStick* weakSelf=self;
@@ -300,8 +301,9 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
     CGPoint center = self.stickCenter;
     CGFloat knobRadius = CGRectGetWidth(self.knob.bounds) * 0.5;
     CGFloat radius = self.stickDiameter * 0.5 - knobRadius;
-    CGFloat dx = point.x - center.x;
-    CGFloat dy = point.y - center.y;
+    const CGFloat sensitivity=self.controllerAxisX==kAxisLeftX?sMoveSensitivity:sLookSensitivity;
+    CGFloat dx = (point.x - center.x)*sensitivity;
+    CGFloat dy = (point.y - center.y)*sensitivity;
     CGFloat distance = hypot(dx, dy);
     if (distance > radius && distance > 0.0) {
         dx = dx / distance * radius;
@@ -1082,6 +1084,14 @@ void RetunedIOS_SetTouchOptions(int labels,int drag) {
     dispatch_async(dispatch_get_main_queue(),^{
         [sTouchOverlay cancelAllInputs];sShoulderLabels=labels!=0;sDragLook=drag!=0;
         [sTouchOverlay setNeedsLayout];
+    });
+}
+void RetunedIOS_SetTouchSensitivity(float move,float look) {
+    if(!std::isfinite(move)||!std::isfinite(look))return;
+    dispatch_async(dispatch_get_main_queue(),^{
+        [sTouchOverlay cancelAllInputs];
+        sMoveSensitivity=std::clamp(move,.5f,2.f);
+        sLookSensitivity=std::clamp(look,.5f,2.f);
     });
 }
 void RetunedIOS_SetControlSize(int control,float scale) {

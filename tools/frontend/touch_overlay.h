@@ -25,6 +25,7 @@ extern "C" void RetunedIOS_EditTouchLayout(void);
 extern "C" void RetunedIOS_SetTouchOpacity(float opacity);
 extern "C" void RetunedIOS_SetTouchScale(float scale);
 extern "C" void RetunedIOS_SetTouchOptions(int labels,int drag);
+extern "C" void RetunedIOS_SetTouchSensitivity(float move,float look);
 extern "C" void RetunedIOS_SetControlSize(int control,float scale);
 extern "C" void RetunedIOS_SetExtraShoulders(int enabled);
 extern "C" void RetunedIOS_SetManualJump(int mode);
@@ -51,11 +52,14 @@ inline bool TouchInputActive=false;
 inline int TouchMenuMode=-1;
 inline std::atomic<bool> TouchHostMenu{true};
 inline std::atomic<int> TouchHostMode{1};
+inline bool TouchInventoryOwnsInput(){return TouchHostMode.load()==0&&TouchGuestInventory.load();}
 inline bool TouchSettingsWasDown=false;
 inline float TouchOpacity=.28f;
 inline std::atomic<float> NativeTouchOpacity{.28f},TouchSize{1.f};
 inline std::atomic<bool> TouchFloating{true};
 inline std::atomic<bool> TouchShoulderLabels{false},TouchDragLook{false};
+inline std::atomic<float> TouchMoveSensitivity{1.f},TouchLookSensitivity{1.f};
+inline float ValidTouchSensitivity(float value) {return std::isfinite(value)?std::clamp(value,.5f,2.f):1.f;}
 inline constexpr const char* TouchControlNames[]={"A","B","X","Y","L","R","ZL","ZR","Start","Settings","Dpad","Move","Look","Eye","Map"};
 inline std::array<std::atomic<float>,15> TouchControlSizes{1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f};
 inline float ControlSize(int index){return index>=0&&index<15?TouchControlSizes[index].load():1.f;}
@@ -95,6 +99,8 @@ inline void InitializeTouch() {
  TouchFloating=config->GetBool("Touch.Floating",true);
  TouchShoulderLabels=config->GetBool("Touch.ShoulderLabels",false);
  TouchDragLook=config->GetBool("Touch.DragLook",false);
+ TouchMoveSensitivity=ValidTouchSensitivity(config->GetFloat("Touch.MoveSensitivity",1.f));
+ TouchLookSensitivity=ValidTouchSensitivity(config->GetFloat("Touch.LookSensitivity",1.f));
  for(int i=0;i<15;++i){float value=config->GetFloat(std::string("Touch.ControlSize.")+TouchControlNames[i],1.f);TouchControlSizes[i]=std::isfinite(value)?std::clamp(value,.5f,1.5f):1.f;}
  TouchExtraShoulders=config->GetBool("Touch.ExtraShoulders",false);
  TouchZLAction=std::clamp(config->GetInt("Touch.ZLAction",-1),-1,15);
@@ -106,7 +112,7 @@ inline void InitializeTouch() {
 }
 inline TouchSnapshot SampleTouch(bool consume) {
  std::lock_guard lock(TouchMutex);
- if(!TouchVisibility.ControlsVisible()){MobileTouch.Reset();NativeTouch.Reset();return {};}
+ if(!TouchVisibility.ControlsVisible() || TouchInventoryOwnsInput()){MobileTouch.Reset();NativeTouch.Reset();return {};}
  auto state=MobileTouch.Sample(consume);const auto native=NativeTouch.Sample(consume);
  state.Buttons|=native.Buttons;state.Captured|=native.Captured;
  if(native.MoveX||native.MoveY){state.MoveX=native.MoveX;state.MoveY=native.MoveY;}
@@ -133,7 +139,8 @@ inline void DrawTouch(bool settingsVisible) {
  NativeTouchOpacity.store(TouchOpacity);
  const int mode=settingsVisible?2:StartupVisible?1:0;
  const bool menu=mode!=0;
- TouchHudActive=TouchVisibility.ControlsVisible()&&TouchHudRequested.load()&&mode==0;
+ const bool guestInventory=mode==0&&TouchGuestInventory.load();
+ TouchHudActive=TouchVisibility.ControlsVisible()&&TouchHudRequested.load()&&mode==0&&!guestInventory;
  TouchHostMenu.store(menu);TouchHostMode.store(mode);
  if(mode!=TouchMenuMode) {
   std::lock_guard lock(TouchMutex);MobileTouch.Reset();NativeTouch.Reset();TouchMenuMode=mode;
@@ -157,6 +164,11 @@ inline void DrawTouch(bool settingsVisible) {
  static std::array<float,15> nativeControlSizes{};
  for(int i=0;i<15;++i)if(nativeControlSizes[i]!=ControlSize(i)){nativeControlSizes[i]=ControlSize(i);RetunedIOS_SetControlSize(i,nativeControlSizes[i]);}
  static int nativeLabels=-1,nativeDrag=-1;
+ static float nativeMoveSensitivity=-1,nativeLookSensitivity=-1;
+ if(nativeMoveSensitivity!=TouchMoveSensitivity.load()||nativeLookSensitivity!=TouchLookSensitivity.load()){
+  nativeMoveSensitivity=TouchMoveSensitivity.load();nativeLookSensitivity=TouchLookSensitivity.load();
+  RetunedIOS_SetTouchSensitivity(nativeMoveSensitivity,nativeLookSensitivity);
+ }
  if(nativeLabels!=int(TouchShoulderLabels.load())||nativeDrag!=int(TouchDragLook.load())){
   nativeLabels=TouchShoulderLabels.load();nativeDrag=TouchDragLook.load();RetunedIOS_SetTouchOptions(nativeLabels,nativeDrag);
  }
@@ -168,7 +180,7 @@ inline void DrawTouch(bool settingsVisible) {
  static int nativeHud=-1;
  const bool showHudIcons=TouchHudActive.load()&&TouchHudLive.load();
  if(nativeHud!=static_cast<int>(showHudIcons)){nativeHud=showHudIcons;RetunedIOS_SetTouchHudIcons(nativeHud);}
- RetunedIOS_SetTouchControlsMenuVisible(mode);
+ RetunedIOS_SetTouchControlsMenuVisible(guestInventory?3:mode);
  ImGui::GetIO().FontGlobalScale=previousScale;
  return;
 #endif
@@ -244,6 +256,11 @@ inline void DrawTouchSettings() {
  bool labels=TouchShoulderLabels.load(),drag=TouchDragLook.load();
  if(Toggle("Shoulder labels",&labels)){TouchShoulderLabels=labels;commit=true;}
  if(Toggle("Drag to look",&drag)){TouchDragLook=drag;commit=true;}
+ float moveSensitivity=TouchMoveSensitivity.load(),lookSensitivity=TouchLookSensitivity.load();
+ if(ImGui::SliderFloat("Movement sensitivity",&moveSensitivity,.5f,2.f,"%.2fx"))TouchMoveSensitivity=moveSensitivity;
+ commit|=ImGui::IsItemDeactivatedAfterEdit();
+ if(ImGui::SliderFloat("Camera sensitivity",&lookSensitivity,.5f,2.f,"%.2fx"))TouchLookSensitivity=lookSensitivity;
+ commit|=ImGui::IsItemDeactivatedAfterEdit();
  ImGui::TextWrapped("Drag to look replaces the Look stick with swiping on the right side. Buttons keep priority. Individual sizes multiply Control size.");
  ImGui::SliderFloat("Opacity",&TouchOpacity,.1f,.75f,"%.2f");commit|=ImGui::IsItemDeactivatedAfterEdit();
  if(Toggle("Floating movement stick",&floating)){TouchFloating=floating;commit=true;}
@@ -272,6 +289,7 @@ inline void DrawTouchSettings() {
  if(commit){
   {std::lock_guard lock(TouchMutex);NativeTouch.Reset();}
   config->SetBool("Touch.ShoulderLabels",TouchShoulderLabels.load());config->SetBool("Touch.DragLook",TouchDragLook.load());
+  config->SetFloat("Touch.MoveSensitivity",TouchMoveSensitivity.load());config->SetFloat("Touch.LookSensitivity",TouchLookSensitivity.load());
   for(int i=0;i<15;++i)config->SetFloat(std::string("Touch.ControlSize.")+TouchControlNames[i],ControlSize(i));
   config->SetFloat("Touch.IconOpacity",TouchIconOpacity.load());
   config->SetBool("Touch.ItemIcons",TouchHudRequested.load());

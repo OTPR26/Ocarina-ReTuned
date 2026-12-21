@@ -10,6 +10,7 @@ inline std::mutex TouchHudMutex;
 inline TouchHudAnchors TouchHudLayout;
 inline std::atomic<bool> TouchHudRequested{true},TouchHudActive{false};
 inline std::atomic<bool> TouchHudLive{false};
+inline std::atomic<bool> TouchGuestInventory{false};
 inline std::atomic<float> TouchIconOpacity{1.f};
 inline std::atomic<float> TouchHudAspect{400.f/240.f};
 inline void SetTouchHudDisplay(float width,float height) {
