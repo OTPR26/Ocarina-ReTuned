@@ -143,7 +143,21 @@ def elf_symbols(readelf, elf):
         return bool(active) and active[-1] == 'a'
     eligible = [symbol for symbol in symbols if symbol[2] == 'FUNC' or
         (symbol[2] == 'NOTYPE' and not symbol[3].startswith(('$', '__')) or symbol[3] == '__text_end')]
-    return [symbol for symbol in eligible if is_arm(symbol) or symbol[3] == '__text_end']
+    result = []
+    for symbol in eligible:
+        address, size, kind, name, section = symbol
+        if name != '__text_end' and not is_arm(symbol):
+            continue
+        if size:
+            end = address + size
+            # ARM ELF function sizes include trailing literal pools. Keep those
+            # bytes in the game image, but exclude them from the code inventory.
+            transitions = [(start, mode) for start, mode in mappings.get(section, [])
+                           if address < start < end]
+            if transitions and transitions[-1][1] == 'd':
+                size = transitions[-1][0] - address
+        result.append((address, size, kind, name, section))
+    return result
 
 
 def touch_action_owner(image, entry):

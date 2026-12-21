@@ -180,7 +180,7 @@ class ReframedImageTests(unittest.TestCase):
     def test_elf_mapping_separates_instructions_and_data(self):
         listing = '''
   1: 005c7000 0 NOTYPE LOCAL DEFAULT 67 $a
-  2: 005c7000 12 FUNC LOCAL DEFAULT 67 __atomic_helper
+  2: 005c7000 16 FUNC LOCAL DEFAULT 67 __atomic_helper
   3: 005c700c 0 NOTYPE LOCAL DEFAULT 67 $d
   4: 005c700c 4 NOTYPE LOCAL DEFAULT 67 constant_table
   5: 005c7010 0 NOTYPE LOCAL DEFAULT 67 $a
@@ -207,6 +207,7 @@ class ReframedImageTests(unittest.TestCase):
         with patch.object(Path, 'read_bytes', return_value=bytes(elf)):
             symbols = image.elf_symbols(None, Path('mod.elf'))
         self.assertEqual([s[3] for s in symbols], ['__atomic_helper', 'svc_wrapper', '__text_end'])
+        self.assertEqual(symbols[0][1], 12)
 
     def test_elf_rejects_truncated_or_wrong_machine(self):
         for payload in (b'', b'\x7fELF' + bytes(48), b'\x7fELF\x01\x01\x01' + bytes(45)):

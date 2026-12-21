@@ -21,10 +21,15 @@ def digest(path):
 def verified_game_image(manifest):
     proof = manifest['randomizer_proof']
     layout = json.dumps(proof.get('seed_layout'), sort_keys=True, separators=(',', ':')).encode()
-    return (manifest['source'].get('code_bin_sha256') == '48bbecd347a93ad7247b8285f092b11892188a9ff185604861f9383d53a0a8e1'
-            and proof.get('runtime_sha256') in (
-                '08d6e235b6d948013b598fe44dd4aa8db9c0cc9756b1df692b59fcb6d125b206',
-                '875eb76cd4084d2566ac5e772e2b1282962ad37ae26a8ef29bd100e86bda7010')
+    approved_images = {
+        '48bbecd347a93ad7247b8285f092b11892188a9ff185604861f9383d53a0a8e1': (
+            '08d6e235b6d948013b598fe44dd4aa8db9c0cc9756b1df692b59fcb6d125b206',
+            '875eb76cd4084d2566ac5e772e2b1282962ad37ae26a8ef29bd100e86bda7010'),
+        '615da7e6df1dc41a15f079c457a754a345f84fc76ab35ff54f83566e51de016c': (
+            '38b541a939fc6de2683a23313c6103588c9e7149012e6581d5b769d31a6d9c3e',),
+    }
+    return (proof.get('runtime_sha256') in approved_images.get(
+                manifest['source'].get('code_bin_sha256'), ())
             and hashlib.sha256(layout).hexdigest() == '7f4ce7281bd4fda2a8f1161a0d40daec8a9b4bf2e974414e461ce06efe7bde86'
             and proof.get('extended_save_address') == 7359920 and proof.get('extended_save_size') == 1244)
 
