@@ -1,7 +1,7 @@
 # Experimental Switch setup
 
-The Switch version is being prepared for an experimental Preview. It has been
-tested in emulation; physical Switch performance remains unverified.
+The Switch version is experimental. It has been tested in emulation; physical
+Switch performance remains unverified.
 
 ## Optional custom textures
 
