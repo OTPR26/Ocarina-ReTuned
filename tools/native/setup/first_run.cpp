@@ -335,7 +335,7 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
     const float density=static_cast<float>(pixelWidth)/width;
     ImFontConfig font;font.FontDataOwnedByAtlas=false;
     const ImWchar ranges[]={0x20,0xFF,0x2000,0x206F,0};
-    io.Fonts->AddFontFromMemoryTTF(RetunedFrontend::InterfaceFont,sizeof(RetunedFrontend::InterfaceFont),22*density,&font,ranges);
+    io.Fonts->AddFontFromMemoryTTF(RetunedFrontend::InterfaceFont,sizeof(RetunedFrontend::InterfaceFont),20*density,&font,ranges);
     ImFont* heading=io.Fonts->AddFontFromMemoryTTF(RetunedFrontend::InterfaceHeading,sizeof(RetunedFrontend::InterfaceHeading),32*density,&font,ranges);
     ImFont* display=io.Fonts->AddFontFromMemoryTTF(RetunedFrontend::InterfaceDisplay,sizeof(RetunedFrontend::InterfaceDisplay),32*density,&font,ranges);
     io.FontGlobalScale=1/density;
@@ -395,8 +395,9 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
         ImGui::PushFont(display);
         ImGui::SetCursorPos({width-margin-ImGui::CalcTextSize("Ocarina ReTuned").x,30.f*unit});
         ImGui::TextUnformatted("Ocarina ReTuned");
+        const float subtitleY=ImGui::GetItemRectMax().y+6.f*unit;
         ImGui::PopFont();
-        ImGui::SetCursorPos({width-margin-ImGui::CalcTextSize("Ocarina of Time 3D").x,68.f*unit});
+        ImGui::SetCursorPos({width-margin-ImGui::CalcTextSize("Ocarina of Time 3D").x,subtitleY});
         ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark),"Ocarina of Time 3D");
         ImGui::SetCursorPos({28.f*unit,height-44.f*unit});
         ImGui::SetWindowFontScale(.7f);
@@ -440,52 +441,64 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
                 ImGui::EndPopup();
             }
         } else {
-        const float panelWidth=std::min(width*.54f, width-2*margin);
-        ImGui::SetCursorPos({width-margin-panelWidth,108.f*unit});
-        ImGui::BeginChild("Preparation",{panelWidth,height-160.f*unit},false);
-        ImGui::PushFont(heading);
-        ImGui::TextUnformatted(existingReady?"Update game preparation":"Setup");
-        ImGui::PopFont();
-        ImGui::TextWrapped("%s",status.c_str());
-        if(running){
-            const float percent=static_cast<float>(preparationStep-1)/9.f;
-            ImGui::ProgressBar(percent,{-1.f,12.f});
-            const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-preparationStarted).count();
-            ImGui::Text("Elapsed %lld min %lld sec",static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
-            const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-            const auto remaining=previousDuration>0&&stageStartedAt>0?previousDuration-(now-stageStartedAt):-1;
-            if(remaining<0)ImGui::TextUnformatted("Calculating time estimate…");
-            else if(remaining<60000)ImGui::TextUnformatted("About a minute or less left in this step");
-            else {
-                const auto low=std::max(1LL,static_cast<long long>(remaining*.8/60000+.5));
-                const auto high=std::max(low+1,static_cast<long long>(remaining*1.25/60000+.5));
-                ImGui::Text("About %lld–%lld min left in this step",low,high);
+            const float panelWidth=std::min(width*.54f, width-2*margin);
+            const float panelTop=subtitleY+ImGui::GetTextLineHeight()+20.f*unit;
+            ImGui::SetCursorPos({width-margin-panelWidth,panelTop});
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(16.f*unit,14.f*unit));
+            ImGui::BeginChild("Preparation",{panelWidth,height-panelTop-44.f*unit},ImGuiChildFlags_AlwaysUseWindowPadding);
+            ImGui::PopStyleVar();
+            ImGui::SetWindowFontScale(1.15f);
+            ImGui::TextUnformatted(existingReady?"Update game preparation":"Setup");
+            ImGui::SetWindowFontScale(1.f);
+            ImGui::Spacing();
+            ImGui::TextWrapped("%s",status.c_str());
+            if(running){
+                const float percent=static_cast<float>(preparationStep-1)/9.f;
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram,ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
+                ImGui::ProgressBar(percent,{-1.f,ImGui::GetFrameHeight()});
+                ImGui::PopStyleColor();
+                const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-preparationStarted).count();
+                ImGui::Text("Elapsed %lld min %lld sec",static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
+                const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+                const auto remaining=previousDuration>0&&stageStartedAt>0?previousDuration-(now-stageStartedAt):-1;
+                if(remaining<0)ImGui::TextUnformatted("Calculating time estimate…");
+                else if(remaining<60000)ImGui::TextUnformatted("About a minute or less left in this step");
+                else {
+                    const auto low=std::max(1LL,static_cast<long long>(remaining*.8/60000+.5));
+                    const auto high=std::max(low+1,static_cast<long long>(remaining*1.25/60000+.5));
+                    ImGui::Text("About %lld–%lld min left in this step",low,high);
+                }
             }
-        }
-        ImGui::Spacing();ImGui::BeginDisabled(running||!hasKit);ImGui::SetNextItemWidth(-1.f);ImGui::InputTextWithHint("##rom","ROM file - choose or drag it here",pathText,sizeof(pathText));
-        if(ImGui::Button("Choose ROM...")){
+            if(!running) {
+                ImGui::Spacing();ImGui::BeginDisabled(!hasKit);ImGui::SetNextItemWidth(-1.f);ImGui::InputTextWithHint("##rom","ROM file - choose or drag it here",pathText,sizeof(pathText));
+                if(ImGui::Button("Choose ROM...")){
 #if !defined(_WIN32) && !defined(__APPLE__)
-            romBrowser.Begin();
+                    romBrowser.Begin();
 #else
-            auto chosen=ChooseRom();if(!chosen.empty())std::snprintf(pathText,sizeof(pathText),"%s",chosen.c_str());
+                    auto chosen=ChooseRom();if(!chosen.empty())std::snprintf(pathText,sizeof(pathText),"%s",chosen.c_str());
 #endif
-        }
-        ImGui::BeginDisabled(!pathText[0]);if(ImGui::Button("Prepare game"))beginPreparation(false);
-        ImGui::EndDisabled();
-        if(reusableInputs){if(ImGui::Button("Update prepared game"))beginPreparation(true);}
-        ImGui::EndDisabled();
+                }
+                ImGui::BeginDisabled(!pathText[0]);if(ImGui::Button("Prepare game"))beginPreparation(false);
+                ImGui::EndDisabled();
+                if(reusableInputs){if(ImGui::Button("Update prepared game"))beginPreparation(true);}
+                ImGui::EndDisabled();
 #if !defined(_WIN32) && !defined(__APPLE__)
-        auto chosen=romBrowser.Draw();if(!chosen.empty())std::snprintf(pathText,sizeof(pathText),"%s",chosen.c_str());
+                auto chosen=romBrowser.Draw();if(!chosen.empty())std::snprintf(pathText,sizeof(pathText),"%s",chosen.c_str());
 #endif
-        ImGui::Spacing();
-        ImGui::TextWrapped("Preparation stays on your computer. Saves and controller settings are preserved.");
-        ImGui::TextDisabled("%s",bundledWindowsTools?"The included tools prepare your game.":"The first build requires local C++ build tools.");
-        if(running){if(ImGui::Button("Cancel setup")){std::ofstream request(cancel);request<<"cancel";status="Cancelling after the current preparation stage...";}}
-        else {
-            if(existingReady && !requiredUpdate && ImGui::Button("Continue with existing game")){success=true;close=true;}
-            if(ImGui::Button("Back"))showPreparation=false;
-        }
-        ImGui::EndChild();
+            }
+            ImGui::Spacing();
+            if(!running) {
+                ImGui::TextWrapped("Preparation stays on your computer. Saves and controller settings are preserved.");
+                ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped("%s",bundledWindowsTools?"The included tools prepare your game.":"The first build requires local C++ build tools.");
+                ImGui::PopStyleColor();
+            }
+            if(running){if(ImGui::Button("Cancel setup")){std::ofstream request(cancel);request<<"cancel";status="Cancelling after the current preparation stage...";}}
+            else {
+                if(existingReady && !requiredUpdate && ImGui::Button("Continue with existing game")){success=true;close=true;}
+                if(ImGui::Button("Back"))showPreparation=false;
+            }
+            ImGui::EndChild();
         }
         ImGui::End();
         ImGui::Render();SDL_GL_GetDrawableSize(window,&pixelWidth,&pixelHeight);glViewport(0,0,pixelWidth,pixelHeight);glClearColor(.031f,.027f,.051f,1);glClear(GL_COLOR_BUFFER_BIT);ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());SDL_GL_SwapWindow(window);
