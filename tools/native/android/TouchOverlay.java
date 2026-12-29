@@ -290,7 +290,6 @@ public final class TouchOverlay extends View {
         controls.clear();float w=getWidth(),h=getHeight();
         if(w<=0||h<=0)return;
         float density=getResources().getDisplayMetrics().density;
-        float minTarget=44*density;
         unit=controlSize*Math.max(.82f,Math.min(1.35f,h/(390*density)))*density;
         left=right=bottom=top=16*unit;
         WindowInsets insets=getRootWindowInsets();
@@ -320,10 +319,7 @@ public final class TouchOverlay extends View {
                 add(2,"X",fx+(faceLayout==0?0:-44)*unit-fs/2,fy+(faceLayout==0?-44:0)*unit-fs/2,fs,fs,0);
                 add(3,"Y",fx+(faceLayout==0?-44:0)*unit-fs/2,fy+(faceLayout==0?0:-44)*unit-fs/2,fs,fs,0);
             }
-            {
-                float sh=Math.max(30*unit,minTarget);
-                add(6,"Start",w/2+62*unit,h-bottom-sh,Math.max(76*unit,76*density),sh,1);
-            }
+            add(6,"Start",w/2+62*unit,h-bottom-30*unit,76*unit,30*unit,1);
             float cross=96*unit,cx=left,cy=Math.max(top+(extras?114:58)*unit,h-bottom-252*unit);
             if(guestInventory) {
                 cross=Math.min(cross,w*.12f);
@@ -331,7 +327,7 @@ public final class TouchOverlay extends View {
                 cy=h*.315f-cross/2;
             }
             dpadBounds.set(cx,cy,cx+cross,cy+cross);
-            if(!guestInventory){float ms=Math.max(36*unit,minTarget);add(15,"",cx+cross+12*unit,cy+(cross-ms)/2,ms,ms,0);}
+            if(!guestInventory)add(15,"",cx+cross+12*unit,cy+(cross-36*unit)/2,36*unit,36*unit,0);
             add(11,"",cx+cross/3,cy,cross/3,cross/3,3);
             add(12,"",cx+cross/3,cy+2*cross/3,cross/3,cross/3,3);
             add(13,"",cx,cy+cross/3,cross/3,cross/3,3);
@@ -342,10 +338,8 @@ public final class TouchOverlay extends View {
                 add(2,"",w*.52f,0,w*.48f,h,2);
             }
         }
-        float sysH=Math.max(30*unit,minTarget);
-        if((shown&&!menu)||layoutEditing)add(4,"Settings",w/2-138*unit,h-bottom-sysH,Math.max(76*unit,76*density),sysH,1);
-        float eyeS=Math.max(30*unit,minTarget);
-        if(configured||layoutEditing)add(-1,"◉",w-right-eyeS,h-bottom-eyeS,eyeS,eyeS,0);
+        if((shown&&!menu)||layoutEditing)add(4,"Settings",w/2-138*unit,h-bottom-30*unit,76*unit,30*unit,1);
+        if(configured||layoutEditing)add(-1,"◉",w-right-30*unit,h-bottom-30*unit,30*unit,30*unit,0);
         // Menu controls use a temporary layout outside the inventory grid.
         // Keep the saved gameplay positions and HUD anchors intact.
         if(guestInventory&&!layoutEditing)return;
@@ -439,6 +433,14 @@ public final class TouchOverlay extends View {
             float x=event.getX(index),y=event.getY(index);Control chosen=null;
             // Buttons must win over the full-screen floating-stick touch regions.
             for(Control c:controls)if(c.shape!=2&&c.pointer<0&&c.bounds.contains(x,y)){chosen=c;break;}
+            if(chosen==null){
+                float minHit=44*getResources().getDisplayMetrics().density;
+                for(Control c:controls)if(c.shape!=2&&c.shape!=3&&c.pointer<0){
+                    float dx=Math.max(0f,(minHit-c.bounds.width())*.5f);
+                    float dy=Math.max(0f,(minHit-c.bounds.height())*.5f);
+                    if(x>=c.bounds.left-dx&&x<=c.bounds.right+dx&&y>=c.bounds.top-dy&&y<=c.bounds.bottom+dy){chosen=c;break;}
+                }
+            }
             if(chosen==null)for(Control c:controls)if(c.shape==2&&c.pointer<0&&c.bounds.contains(x,y)&&!(menu&&y<getHeight()*.72f)){chosen=c;break;}
             if(chosen==null) {
                 if(guestInventory&&inventoryPointer<0){

@@ -148,6 +148,12 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
     return self;
 }
 
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent*)event {
+    CGFloat dx = MAX(0.0, (44.0 - CGRectGetWidth(self.bounds)) * 0.5);
+    CGFloat dy = MAX(0.0, (44.0 - CGRectGetHeight(self.bounds)) * 0.5);
+    return CGRectContainsPoint(CGRectInset(self.bounds, -dx, -dy), point);
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     self.titleLabel.font=[UIFont systemFontOfSize:self.hudIcon?10:14 weight:UIFontWeightSemibold];
@@ -267,6 +273,12 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
         [self.base addSubview:self.knob];
     }
     return self;
+}
+
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent*)event {
+    CGFloat dx = MAX(0.0, (44.0 - CGRectGetWidth(self.bounds)) * 0.5);
+    CGFloat dy = MAX(0.0, (44.0 - CGRectGetHeight(self.bounds)) * 0.5);
+    return CGRectContainsPoint(CGRectInset(self.bounds, -dx, -dy), point);
 }
 
 - (void)layoutSubviews {
@@ -794,6 +806,12 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
     [self applyVisibility];
 }
 
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent*)event {
+    CGFloat dx = MAX(0.0, (44.0 - CGRectGetWidth(self.bounds)) * 0.5);
+    CGFloat dy = MAX(0.0, (44.0 - CGRectGetHeight(self.bounds)) * 0.5);
+    return CGRectContainsPoint(CGRectInset(self.bounds, -dx, -dy), point);
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     UIEdgeInsets safe = self.safeAreaInsets;
@@ -888,8 +906,8 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
     }
 
     CGFloat centerX = CGRectGetMidX(self.bounds);
-    CGFloat systemWidth = MAX(76.0 * scale, 76.0);
-    CGFloat systemHeight = MAX(30.0 * scale, 44.0);
+    CGFloat systemWidth = 76.0 * scale;
+    CGFloat systemHeight = 30.0 * scale;
     self.buttonBack.frame =
         CGRectMake(centerX - 100.0 * scale - systemWidth * 0.5,
                    height - safe.bottom - systemHeight - 10.0 * scale,
@@ -899,7 +917,7 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
                    height - safe.bottom - systemHeight - 10.0 * scale,
                    systemWidth, systemHeight);
 
-    CGFloat toggleSize = MAX(30.0 * scale, 44.0);
+    CGFloat toggleSize = 30.0 * scale;
     self.visibilityButton.frame =
         CGRectMake(width - safe.right - toggleSize - 10.0 * scale,
                    height - safe.bottom - toggleSize - 10.0 * scale,
@@ -918,9 +936,12 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
         button.hudIcon=self.hudIcons && (button==self.buttonZR?self.manualJump==2:!(button==self.buttonX && self.manualJump==2));
         [button setNeedsLayout];
     }
-    const CGFloat mapSize=MAX(36.0*scale, 44.0);
-    self.buttonMap.frame=CGRectMake(faceCenterX-70.0*scale-mapSize*.5,
-        CGRectGetMidY(self.buttonStart.frame)-mapSize*.5,mapSize,mapSize);
+    const CGFloat mapSize = 36.0 * scale;
+    const CGFloat abxyLeft = MIN(MIN(CGRectGetMinX(self.buttonX.frame), CGRectGetMinX(self.buttonY.frame)),
+                                 CGRectGetMinX(self.buttonB.frame));
+    const CGFloat mapCenterX = (CGRectGetMaxX(self.buttonStart.frame) + abxyLeft) * 0.5;
+    self.buttonMap.frame = CGRectMake(mapCenterX - mapSize * 0.5,
+        CGRectGetMidY(self.buttonStart.frame) - mapSize * 0.5, mapSize, mapSize);
     [self applyPlacements];
     if (width > 0 && height > 0) {
         RetunedTouchSetHudDisplay(width,height);

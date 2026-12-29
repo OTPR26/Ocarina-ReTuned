@@ -182,6 +182,12 @@ def apply(engine):
     bootstrap=engine/'tools/oot3d/native_game_runtime/oot3d_native_game_bootstrap.cpp'
     edit(bootstrap,'launch.Host.ApplicationName = "TriAevum \\xE2\\x80\\x94 Echoes of Time";',
          'launch.Host.ApplicationName = "Ocarina ReTuned";')
+    edit(bootstrap,
+         '    if (std::filesystem::is_regular_file(runtimeConfigPath)) {\n'
+         '        const auto runtimeConfig = ReadJson(runtimeConfigPath);',
+         '    if (std::filesystem::is_regular_file(runtimeConfigPath)) {\n'
+         '        nlohmann::json runtimeConfig = nlohmann::json::object();\n'
+         '        try { runtimeConfig = ReadJson(runtimeConfigPath); } catch (const std::exception&) {}')
     timing_patch = '''#if defined(__ANDROID__) || defined(__APPLE__)
     // Existing prepared games request native 30 Hz without interpolation.
     // Allow the Graphics frame-rate setting to control visual interpolation.
