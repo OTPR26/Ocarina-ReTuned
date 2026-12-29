@@ -327,7 +327,10 @@ public final class TouchOverlay extends View {
                 cy=h*.315f-cross/2;
             }
             dpadBounds.set(cx,cy,cx+cross,cy+cross);
-            if(!guestInventory)add(15,"",cx+cross+12*unit,cy+(cross-36*unit)/2,36*unit,36*unit,0);
+            if(!guestInventory) {
+                float mapCenterX=((w/2+138*unit)+(fx-fs/2))*.5f;
+                add(15,"",mapCenterX-18*unit,h-bottom-33*unit,36*unit,36*unit,0);
+            }
             add(11,"",cx+cross/3,cy,cross/3,cross/3,3);
             add(12,"",cx+cross/3,cy+2*cross/3,cross/3,cross/3,3);
             add(13,"",cx,cy+cross/3,cross/3,cross/3,3);

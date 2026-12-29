@@ -937,9 +937,8 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
         [button setNeedsLayout];
     }
     const CGFloat mapSize = 36.0 * scale;
-    const CGFloat abxyLeft = MIN(MIN(CGRectGetMinX(self.buttonX.frame), CGRectGetMinX(self.buttonY.frame)),
-                                 CGRectGetMinX(self.buttonB.frame));
-    const CGFloat mapCenterX = (CGRectGetMaxX(self.buttonStart.frame) + abxyLeft) * 0.5;
+    const CGFloat southButtonLeft = faceCenterX - faceSize * 0.5;
+    const CGFloat mapCenterX = (CGRectGetMaxX(self.buttonStart.frame) + southButtonLeft) * 0.5;
     self.buttonMap.frame = CGRectMake(mapCenterX - mapSize * 0.5,
         CGRectGetMidY(self.buttonStart.frame) - mapSize * 0.5, mapSize, mapSize);
     [self applyPlacements];
