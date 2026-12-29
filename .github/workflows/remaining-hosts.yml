@@ -150,7 +150,7 @@ jobs:
         id: cache
         with:
           path: .compiler-cache
-          key: additional-hosts-v1-switch-${{ hashFiles('tools/ci/build_remaining_hosts.py', 'tools/native/build_windows_cross.py', 'tools/native/windows-cross-ports/**') }}
+          key: additional-hosts-v1-switch-${{ hashFiles('tools/ci/build_remaining_hosts.py', 'tools/ci/switch-sdk.json', 'tools/native/switch/**') }}
           restore-keys: additional-hosts-v1-switch-
       - name: Build neutral Switch link inputs
         id: build

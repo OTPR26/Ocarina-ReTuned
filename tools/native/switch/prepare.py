@@ -18,6 +18,21 @@ from player_models.export import add_arguments as add_model_arguments, prepared_
 ROOT = Path(__file__).resolve().parent
 
 
+def initial_graphics_config(custom_textures=False):
+    return {
+        'Graphics': {
+            'SchemaVersion': 9,
+            'FrameRate': {'Mode': 'Original30'},
+            'TexturePacks': {
+                'Azahar': {
+                    'LoadCustomTextures': bool(custom_textures),
+                    'LoadDirectory': 'sdmc:/switch/oot3dre/textures',
+                },
+            },
+        },
+    }
+
+
 def checked_file(root, relative):
     part = Path(relative)
     target = (root / part).resolve()
@@ -145,8 +160,7 @@ class SwitchSetup(RomSetup):
         (game / 'oot3d_native_process_manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
         shutil.copyfile(self.link_kit / 'resources.o2r', install / 'resources.o2r')
         shutil.copyfile(self.link_kit / 'controls.json', install / 'config/oot3d_controls.json')
-        config = {'Graphics': {'FrameRate': {'Mode': 'Original30'}, 'TexturePacks': {'Azahar': {
-            'LoadCustomTextures': bool(textures), 'LoadDirectory': 'sdmc:/switch/oot3dre/textures'}}}}
+        config = initial_graphics_config(bool(textures))
         if textures:
             if not textures.is_dir() or any(p.is_symlink() for p in textures.rglob('*')):
                 raise SetupError('Choose an extracted mobile texture pack without symbolic links')

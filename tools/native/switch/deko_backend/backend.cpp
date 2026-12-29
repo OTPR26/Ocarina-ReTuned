@@ -2,6 +2,7 @@
 #include "backend.h"
 #include "gpu.h"
 #include "scissor.h"
+#include "shader_key.h"
 #include "texture_policy.h"
 #include "oot3d/renderer/azahar_texture_pack.h"
 #include "fast/oot3d/graphics_settings_runtime.h"
@@ -13,6 +14,7 @@
 #include <array>
 #include <algorithm>
 #include <map>
+#include <unordered_map>
 #include <tuple>
 #include <cstring>
 #include <cstdio>
@@ -135,14 +137,16 @@ struct GfxRenderingAPIDeko::Impl {
  uint64_t textureFrame=0,textureBytes=0,replacementUploads=0,textureGeneration=0;
  bool texturePressure=false,customTexturesEnabled=false;
  uint64_t textureSettingsRevision=~0ULL;
+ unsigned targetScale=3;
 
  std::unique_ptr<Image> fallbackColor,fallbackInteger;
  std::unique_ptr<Gpu> gpu;std::map<unsigned,std::unique_ptr<Image>> textures;unsigned nextTexture=1,selectedTexture=0,currentFb=0,font=0;FilteringMode filter=FILTER_LINEAR;
  std::map<int,Target> framebuffers;int nextFb=1;
- std::map<TargetKey,Target> targets;std::map<std::tuple<uint64_t,uint32_t,unsigned,unsigned,unsigned>,NativeTexture> nativeTextures;
+ std::map<TargetKey,Target> targets;std::unordered_map<RetunedDeko::NativeTextureKey,NativeTexture,RetunedDeko::NativeTextureKeyHash> nativeTextures;
  std::map<uint64_t,std::unique_ptr<Image>> lighting;
  std::vector<GfxNativePicaMemoryFillView> fills;std::vector<uint64_t> completions;Renderer3ds::PicaCompositionSchedule composition;
- Target& Surface(const GfxNativePicaDrawView&d){TargetKey k{d.RenderTargetNamespace,d.FramebufferColorPhysicalAddress,d.FramebufferDepthPhysicalAddress,d.FramebufferWidth,d.FramebufferHeight,d.FramebufferColorFormat,d.FramebufferDepthFormat};auto&t=targets[k];if(!t.color){t.color=gpu->Create(d.FramebufferWidth*3,d.FramebufferHeight*3,DkImageFormat_RGBA8_Unorm);t.depth=gpu->Create(d.FramebufferWidth*3,d.FramebufferHeight*3,DkImageFormat_Z24S8);t.shadow=gpu->Create(d.FramebufferWidth,d.FramebufferHeight,DkImageFormat_R32_Uint,false,true);gpu->Bind(*t.color,t.depth.get());dkCmdBufClearColorFloat(gpu->cmd,0,DkColorMask_RGBA,0,0,0,0);dkCmdBufClearDepthStencil(gpu->cmd,true,1,255,0);}ApplyFills(k,t);return t;}
+ void RetireTarget(Target&t){gpu->Retire(std::move(t.color));gpu->Retire(std::move(t.depth));gpu->Retire(std::move(t.shadow));}
+ Target& Surface(const GfxNativePicaDrawView&d){TargetKey k{d.RenderTargetNamespace,d.FramebufferColorPhysicalAddress,d.FramebufferDepthPhysicalAddress,d.FramebufferWidth,d.FramebufferHeight,d.FramebufferColorFormat,d.FramebufferDepthFormat};auto&t=targets[k];if(!t.color){t.color=gpu->Create(d.FramebufferWidth*targetScale,d.FramebufferHeight*targetScale,DkImageFormat_RGBA8_Unorm);t.depth=gpu->Create(d.FramebufferWidth*targetScale,d.FramebufferHeight*targetScale,DkImageFormat_Z24S8);t.shadow=gpu->Create(d.FramebufferWidth,d.FramebufferHeight,DkImageFormat_R32_Uint,false,true);gpu->Bind(*t.color,t.depth.get());dkCmdBufClearColorFloat(gpu->cmd,0,DkColorMask_RGBA,0,0,0,0);dkCmdBufClearDepthStencil(gpu->cmd,true,1,255,0);}ApplyFills(k,t);return t;}
  void ApplyFills(const TargetKey&k,Target&t){
   for(auto i=fills.begin();i!=fills.end();){
    auto&f=*i;if(f.RenderTargetNamespace!=std::get<0>(k)){++i;continue;}
@@ -165,17 +169,24 @@ struct GfxRenderingAPIDeko::Impl {
    customTexturesEnabled=settings.LoadCustomTextures;
    packs.Configure({.DumpTextures=false,.LoadCustomTextures=settings.LoadCustomTextures,
      .LoadDirectory=settings.LoadDirectory.empty()?"sdmc:/switch/oot3dre/textures":settings.LoadDirectory});
+   const unsigned nextScale=RetunedDeko::SelectTargetScale(snapshot.Value.InternalResolutionScale);
+   if(nextScale!=targetScale) {
+    for(auto&[k,t]:targets)RetireTarget(t);
+    targets.clear();
+    targetScale=nextScale;
+   }
    textureSettingsRevision=snapshot.Revision;
   }
   const auto generation=packs.Generation();
   if(generation!=textureGeneration) {
-   // Present fenced the previous frame; no pending draw may reference these.
+   for(auto&[k,rec]:nativeTextures)gpu->Retire(std::move(rec.image));
    nativeTextures.clear();textureBytes=0;textureGeneration=generation;
   }
   const uint64_t target=texturePressure?RetunedDeko::TextureGpuBudget*3/4:RetunedDeko::TextureGpuBudget;
   while(!nativeTextures.empty()&&(textureBytes>target||nativeTextures.size()>RetunedDeko::TextureRecordBudget)) {
    auto oldest=std::min_element(nativeTextures.begin(),nativeTextures.end(),[](const auto&a,const auto&b){return a.second.used<b.second.used;});
    textureBytes-=oldest->second.image?oldest->second.image->allocatedBytes:0;
+   gpu->Retire(std::move(oldest->second.image));
    nativeTextures.erase(oldest);
   }
   texturePressure=false;
@@ -184,7 +195,7 @@ struct GfxRenderingAPIDeko::Impl {
   auto hashStart=gpu->BeginWork();
   auto contentHash=t.NativeContentHashAvailable?t.NativeContentHash:Hash(t.NativeBytes);
   gpu->EndWork("texture-hash",hashStart);
-  auto key=std::make_tuple(contentHash,t.PhysicalAddress,unsigned(t.Width),unsigned(t.Height),unsigned(t.NativeFormat)|unsigned(t.NativeType)<<8);
+  RetunedDeko::NativeTextureKey key{contentHash,t.PhysicalAddress,unsigned(t.Width),unsigned(t.Height),unsigned(t.NativeFormat)|unsigned(t.NativeType)<<8};
   auto& record=nativeTextures[key];record.used=textureFrame;
   Require(t.CopyReferences.empty(),"deko GPU texture-copy sampling not implemented");
   if(record.replaced)return *record.image;
@@ -207,8 +218,8 @@ struct GfxRenderingAPIDeko::Impl {
     if(RetunedDeko::ReplacementFits(replacement.Width,replacement.Height,bytes,textureBytes,replacementUploads)) {
      auto image=gpu->Create(replacement.Width,replacement.Height,DkImageFormat_RGBA8_Unorm);
      gpu->UploadImage(*image,*replacement.Rgba8);
-     // Replacing an image must wait for prior draws referencing its descriptor.
-     if(record.image){gpu->Submit(false,"texture-promotion");textureBytes-=record.image->allocatedBytes;}
+     // Keep prior image alive until this frame slot's fence retires.
+     if(record.image){textureBytes-=record.image->allocatedBytes;gpu->Retire(std::move(record.image));}
      textureBytes+=image->allocatedBytes;record.image=std::move(image);record.replaced=true;
      replacementUploads+=bytes;
      std::printf("deko custom texture hash=%016llx native=%ux%u replacement=%ux%u gpu_bytes=%llu\n",(unsigned long long)record.hash,t.Width,t.Height,replacement.Width,replacement.Height,(unsigned long long)textureBytes);
@@ -242,13 +253,13 @@ void GfxRenderingAPIDeko::SetTextureFilter(FilteringMode m){state->filter=m;}
 FilteringMode GfxRenderingAPIDeko::GetTextureFilter(){return state->filter;}
 uint32_t GfxRenderingAPIDeko::NewTexture(){return state->nextTexture++;}
 void GfxRenderingAPIDeko::SelectTexture(int,uint32_t id){state->selectedTexture=id;}
-void GfxRenderingAPIDeko::UploadTexture(const uint8_t*bytes,uint32_t w,uint32_t h){auto&g=*state->gpu;g.Submit(false,"ui-texture");auto&i=state->textures[state->selectedTexture];if(!i||i->width!=w||i->height!=h)i=g.Create(w,h,DkImageFormat_RGBA8_Unorm);g.UploadImage(*i,{bytes,size_t(w)*h*4});}
-void GfxRenderingAPIDeko::DeleteTexture(uint32_t id){state->gpu->Submit();state->textures.erase(id);}
+void GfxRenderingAPIDeko::UploadTexture(const uint8_t*bytes,uint32_t w,uint32_t h){auto&g=*state->gpu;auto&i=state->textures[state->selectedTexture];if(i)g.Retire(std::move(i));i=g.Create(w,h,DkImageFormat_RGBA8_Unorm);g.UploadImage(*i,{bytes,size_t(w)*h*4});}
+void GfxRenderingAPIDeko::DeleteTexture(uint32_t id){auto it=state->textures.find(id);if(it!=state->textures.end()){state->gpu->Retire(std::move(it->second));state->textures.erase(it);}}
 ImTextureID GfxRenderingAPIDeko::GetTextureById(int id){return reinterpret_cast<ImTextureID>(uintptr_t(id));}
 void GfxRenderingAPIDeko::SetSamplerParameters(int,bool,uint32_t,uint32_t){}
 void GfxRenderingAPIDeko::SetSrgbMode(){}
 int GfxRenderingAPIDeko::CreateFramebuffer(){int id=state->nextFb++;state->framebuffers[id];return id;}
-void GfxRenderingAPIDeko::UpdateFramebufferParameters(int id,uint32_t w,uint32_t h,uint32_t msaa,bool,bool,bool depth,bool){Require(msaa<=1,"deko MSAA framebuffer not implemented");auto&g=*state->gpu;auto&t=state->framebuffers[id];if(t.color&&t.color->width==w&&t.color->height==h&&bool(t.depth)==depth)return;g.Submit(false,"framebuffer-resize");t.color=g.Create(w,h,DkImageFormat_RGBA8_Unorm);t.depth.reset();if(depth)t.depth=g.Create(w,h,DkImageFormat_Z24S8);}
+void GfxRenderingAPIDeko::UpdateFramebufferParameters(int id,uint32_t w,uint32_t h,uint32_t msaa,bool,bool,bool depth,bool){Require(msaa<=1,"deko MSAA framebuffer not implemented");auto&g=*state->gpu;auto&t=state->framebuffers[id];if(t.color&&t.color->width==w&&t.color->height==h&&bool(t.depth)==depth)return;state->RetireTarget(t);t.color=g.Create(w,h,DkImageFormat_RGBA8_Unorm);if(depth)t.depth=g.Create(w,h,DkImageFormat_Z24S8);}
 void GfxRenderingAPIDeko::StartDrawToFramebuffer(int id,float){state->currentFb=id;auto&g=*state->gpu;if(!id)g.Bind(g.Screen());else{auto&t=state->framebuffers.at(id);Require(bool(t.color),"deko framebuffer not allocated");g.Bind(*t.color,t.depth.get());}}
 void GfxRenderingAPIDeko::ClearFramebuffer(bool color,bool depth){auto&g=*state->gpu;if(color)dkCmdBufClearColorFloat(g.cmd,0,DkColorMask_RGBA,mClearColor[0],mClearColor[1],mClearColor[2],mClearColor[3]);if(depth)dkCmdBufClearDepthStencil(g.cmd,true,1,255,0);}
 void* GfxRenderingAPIDeko::GetFramebufferTextureId(int id){return reinterpret_cast<void*>(uintptr_t(0x40000000u|unsigned(id)));}
@@ -260,9 +271,9 @@ void GfxRenderingAPIDeko::GuiRender(ImDrawData*data){if(!data||data->DisplaySize
  c.ClipRect.x,c.ClipRect.y,c.ClipRect.z,c.ClipRect.w);
  if(!clip.width||!clip.height)continue;
  DkScissor sc{clip.x,clip.y,unsigned(clip.width),unsigned(clip.height)};dkCmdBufSetScissors(g.cmd,0,&sc,1);dkCmdBufDrawIndexed(g.cmd,DkPrimitive_Triangles,c.ElemCount,1,c.IdxOffset,c.VtxOffset,0);}
- }g.Submit(true,"gui");}
+ }}
 bool GfxRenderingAPIDeko::PublishPicaCompositionSequence(const Renderer3ds::PicaCompositionSequenceView&s,std::string*error){return state->composition.Compile(s,error);}
-bool GfxRenderingAPIDeko::SubmitPicaDraw(const GfxNativePicaDrawView&d,std::string*error){try{auto&g=*state->gpu;Require(!d.VertexShaderSource.empty()&&!d.FragmentShaderSource.empty(),"deko draw shader missing");if(state->composition.Valid())Require(state->composition.ConsumeDraw(Renderer3ds::BuildPicaCompositionDrawReference(d),error),"deko composition order mismatch");auto drawStart=g.BeginWork();auto shaderStart=g.BeginWork();auto&vs=g.shaders->Get(DkStage_Vertex,std::string(d.VertexShaderSource));auto&fs=g.shaders->Get(DkStage_Fragment,std::string(d.FragmentShaderSource));g.EndWork("shader-lookup",shaderStart);auto&t=state->Surface(d);g.Bind(*t.color,t.depth.get());Raster(g,d.Blend.Enabled);
+bool GfxRenderingAPIDeko::SubmitPicaDraw(const GfxNativePicaDrawView&d,std::string*error){try{auto&g=*state->gpu;Require(!d.VertexShaderSource.empty()&&!d.FragmentShaderSource.empty(),"deko draw shader missing");if(state->composition.Valid())Require(state->composition.ConsumeDraw(Renderer3ds::BuildPicaCompositionDrawReference(d),error),"deko composition order mismatch");auto drawStart=g.BeginWork();auto shaderStart=g.BeginWork();auto&vs=g.shaders->Get(DkStage_Vertex,d.VertexShaderSource);auto&fs=g.shaders->Get(DkStage_Fragment,d.FragmentShaderSource);g.EndWork("shader-lookup",shaderStart);auto&t=state->Surface(d);g.Bind(*t.color,t.depth.get());Raster(g,d.Blend.Enabled);
  DkBlendState blend;dkBlendStateDefaults(&blend);
  static constexpr DkBlendFactor factors[]={DkBlendFactor_Zero,DkBlendFactor_One,DkBlendFactor_SrcColor,DkBlendFactor_InvSrcColor,DkBlendFactor_DstColor,DkBlendFactor_InvDstColor,DkBlendFactor_SrcAlpha,DkBlendFactor_InvSrcAlpha,DkBlendFactor_DstAlpha,DkBlendFactor_InvDstAlpha,DkBlendFactor_ConstColor,DkBlendFactor_InvConstColor,DkBlendFactor_ConstAlpha,DkBlendFactor_InvConstAlpha,DkBlendFactor_SrcAlphaSaturate};
  dkBlendStateSetOps(&blend,DkBlendOp(unsigned(d.Blend.EquationRgb)+1),DkBlendOp(unsigned(d.Blend.EquationAlpha)+1));
@@ -287,10 +298,10 @@ DkDepthStencilState depth;dkDepthStencilStateDefaults(&depth);depth.depthTestEna
  if(!d.LightingLut.PackedEntries.empty()){
  Require(d.LightingLut.Valid(),"deko lighting LUT invalid");auto&i=state->lighting[d.LightingLut.ContentHash];if(!i){i=g.Create(256,24,DkImageFormat_R32_Uint);g.UploadImage(*i,{reinterpret_cast<const uint8_t*>(d.LightingLut.PackedEntries.data()),d.LightingLut.PackedEntries.size_bytes()});}auto b=fs.textures.find(13);if(b!=fs.textures.end())g.BindTexture(DkStage_Fragment,b->second,*i,false);
  }for(auto [binding,slot]:fs.images){Require(binding==5,"deko image binding unsupported");g.BindImage(DkStage_Fragment,slot,*t.shadow);}
- unsigned scale=d.FragmentOperationMode==3?1:3;DkViewport vp{d.ViewportX*scale,RetunedDeko::TopLeftY(float(t.color->height),d.ViewportY*scale,d.ViewportHeight*scale),d.ViewportWidth*scale,d.ViewportHeight*scale,0,1};dkCmdBufSetViewports(g.cmd,0,&vp,1);Require(d.ScissorMode==0||d.ScissorMode==1||d.ScissorMode==3,"deko scissor mode invalid");
- std::vector<DkScissor> scissors;
+ unsigned scale=d.FragmentOperationMode==3?1u:state->targetScale;DkViewport vp{d.ViewportX*scale,RetunedDeko::TopLeftY(float(t.color->height),d.ViewportY*scale,d.ViewportHeight*scale),d.ViewportWidth*scale,d.ViewportHeight*scale,0,1};dkCmdBufSetViewports(g.cmd,0,&vp,1);Require(d.ScissorMode==0||d.ScissorMode==1||d.ScissorMode==3,"deko scissor mode invalid");
+ std::array<DkScissor,4> scissors{};unsigned scissorCount=0;
  const int w=int(t.color->width),h=int(t.color->height);
- auto rect=[&](int x0,int y0,int x1,int y1){x0=std::clamp(x0,0,w);y0=std::clamp(y0,0,h);x1=std::clamp(x1,0,w);y1=std::clamp(y1,0,h);if(x1>x0&&y1>y0)scissors.push_back({x0,y0,unsigned(x1-x0),unsigned(y1-y0)});};
+ auto rect=[&](int x0,int y0,int x1,int y1){x0=std::clamp(x0,0,w);y0=std::clamp(y0,0,h);x1=std::clamp(x1,0,w);y1=std::clamp(y1,0,h);if(x1>x0&&y1>y0&&scissorCount<4)scissors[scissorCount++]={x0,y0,unsigned(x1-x0),unsigned(y1-y0)};};
  // PICA/ReFramed rectangles use bottom-left coordinates. Deko's render
  // target is top-left: reflect the rectangle position, not its texture UVs.
  const int x0=int(d.ScissorX1)*scale,y0=RetunedDeko::TopLeftY(h,int(d.ScissorY1)*int(scale),(int(d.ScissorY2)-int(d.ScissorY1)+1)*int(scale)),x1=(int(d.ScissorX2)+1)*scale,y1=h-int(d.ScissorY1)*scale;
@@ -298,9 +309,9 @@ DkDepthStencilState depth;dkDepthStencilStateDefaults(&depth);depth.depthTestEna
  else if(d.ScissorMode==3)rect(x0,y0,x1,y1);
  else {for(auto r:RetunedDeko::ExcludeRect(w,h,x0,y0,x1,y1))rect(r.x,r.y,r.x+r.width,r.y+r.height);}
  DkPrimitive primitive=d.Topology==GfxNativePicaTopology::TriangleStrip?DkPrimitive_TriangleStrip:d.Topology==GfxNativePicaTopology::TriangleFan?DkPrimitive_TriangleFan:DkPrimitive_Triangles;if(d.Indexed){auto addr=g.Upload(d.IndexBytes);dkCmdBufBindIdxBuffer(g.cmd,d.IndicesAre16Bit?DkIdxFormat_Uint16:DkIdxFormat_Uint8,addr);}
- for(const auto&sc:scissors){dkCmdBufSetScissors(g.cmd,0,&sc,1);if(d.Indexed)dkCmdBufDrawIndexed(g.cmd,primitive,d.VertexCount,1,0,d.BaseVertex,0);else dkCmdBufDraw(g.cmd,primitive,d.VertexCount,1,0,0);}g.EndWork("native-draw",drawStart);return true;}catch(const std::exception&e){if(error)*error=e.what();std::printf("deko PICA draw rejected: %s\n",e.what());return false;}}
-bool GfxRenderingAPIDeko::SubmitPicaDisplayTransfer(const GfxNativePicaDisplayTransferView&t,std::string*error){try{static std::map<std::tuple<unsigned,unsigned,unsigned>,bool> seenTransfers;auto transferKey=std::make_tuple(t.Flags,unsigned(t.InputWidth),unsigned(t.InputHeight));if(seenTransfers.emplace(transferKey,true).second){std::printf("deko transfer flags=%08x input=%ux%u output=%ux%u present=%d mode=%u\n",t.Flags,t.InputWidth,t.InputHeight,t.OutputWidth,t.OutputHeight,t.Present,unsigned(t.PresentationMode));std::fflush(stdout);}auto i=std::find_if(state->targets.begin(),state->targets.end(),[&](auto&x){return std::get<0>(x.first)==t.RenderTargetNamespace&&std::get<1>(x.first)==t.InputPhysicalAddress;});Require(i!=state->targets.end(),"deko transfer source missing");Require(t.TextureCopyBytes==0,"deko raw texture copy not implemented");if(t.Present){auto&g=*state->gpu;dkCmdBufBarrier(g.cmd,DkBarrier_Full,DkInvalidateFlags_Image);g.Bind(g.Screen());Raster(g,t.PresentationMode==GfxNativePicaPresentationMode::AlphaOverlay);auto&vs=g.shaders->Get(DkStage_Vertex,ScanVertex);auto&fs=g.shaders->Get(DkStage_Fragment,ScanFragment);const DkShader*pair[]={&vs.shader,&fs.shader};dkCmdBufBindShaders(g.cmd,DkStageFlag_GraphicsMask,pair,2);g.BindTexture(DkStage_Fragment,0,*i->second.color);dkCmdBufDraw(g.cmd,DkPrimitive_Triangles,3,1,0,0);g.Submit(true,"transfer");}return true;}catch(const std::exception&e){if(error)*error=e.what();return false;}}
-bool GfxRenderingAPIDeko::QueuePicaCompletion(uint64_t id,std::string*){state->gpu->Submit(false,"completion");state->completions.push_back(id);return true;}
+ for(unsigned si=0;si<scissorCount;++si){const auto&sc=scissors[si];dkCmdBufSetScissors(g.cmd,0,&sc,1);if(d.Indexed)dkCmdBufDrawIndexed(g.cmd,primitive,d.VertexCount,1,0,d.BaseVertex,0);else dkCmdBufDraw(g.cmd,primitive,d.VertexCount,1,0,0);}g.EndWork("native-draw",drawStart);return true;}catch(const std::exception&e){if(error)*error=e.what();std::printf("deko PICA draw rejected: %s\n",e.what());return false;}}
+bool GfxRenderingAPIDeko::SubmitPicaDisplayTransfer(const GfxNativePicaDisplayTransferView&t,std::string*error){try{static std::map<std::tuple<unsigned,unsigned,unsigned>,bool> seenTransfers;auto transferKey=std::make_tuple(t.Flags,unsigned(t.InputWidth),unsigned(t.InputHeight));if(seenTransfers.emplace(transferKey,true).second){std::printf("deko transfer flags=%08x input=%ux%u output=%ux%u present=%d mode=%u\n",t.Flags,t.InputWidth,t.InputHeight,t.OutputWidth,t.OutputHeight,t.Present,unsigned(t.PresentationMode));std::fflush(stdout);}auto i=std::find_if(state->targets.begin(),state->targets.end(),[&](auto&x){return std::get<0>(x.first)==t.RenderTargetNamespace&&std::get<1>(x.first)==t.InputPhysicalAddress;});Require(i!=state->targets.end(),"deko transfer source missing");Require(t.TextureCopyBytes==0,"deko raw texture copy not implemented");if(t.Present){auto&g=*state->gpu;dkCmdBufBarrier(g.cmd,DkBarrier_Full,DkInvalidateFlags_Image);g.Bind(g.Screen());Raster(g,t.PresentationMode==GfxNativePicaPresentationMode::AlphaOverlay);auto&vs=g.shaders->Get(DkStage_Vertex,ScanVertex);auto&fs=g.shaders->Get(DkStage_Fragment,ScanFragment);const DkShader*pair[]={&vs.shader,&fs.shader};dkCmdBufBindShaders(g.cmd,DkStageFlag_GraphicsMask,pair,2);g.BindTexture(DkStage_Fragment,0,*i->second.color);dkCmdBufDraw(g.cmd,DkPrimitive_Triangles,3,1,0,0);}return true;}catch(const std::exception&e){if(error)*error=e.what();std::printf("deko transfer rejected: %s\n",e.what());return false;}}
+bool GfxRenderingAPIDeko::QueuePicaCompletion(uint64_t id,std::string*){state->completions.push_back(id);return true;}
 std::vector<uint64_t> GfxRenderingAPIDeko::TakePicaCompletions(){auto out=std::move(state->completions);state->completions.clear();return out;}
 bool GfxRenderingAPIDeko::ClearPicaRenderTarget(uint64_t ns,uint32_t address,std::string*){for(auto&[k,t]:state->targets)if(std::get<0>(k)==ns&&std::get<1>(k)==address){state->gpu->Bind(*t.color,t.depth.get());dkCmdBufClearColorFloat(state->gpu->cmd,0,DkColorMask_RGBA,0,0,0,0);}return true;}
 bool GfxRenderingAPIDeko::SubmitPicaMemoryFill(const GfxNativePicaMemoryFillView&fill,std::string*){Require(fill.StartPhysicalAddress&&fill.EndPhysicalAddress>fill.StartPhysicalAddress&&(fill.Control&1),"deko memory fill invalid");auto i=std::find_if(state->fills.begin(),state->fills.end(),[&](auto&v){return v.RenderTargetNamespace==fill.RenderTargetNamespace&&v.StartPhysicalAddress==fill.StartPhysicalAddress&&v.EndPhysicalAddress==fill.EndPhysicalAddress;});if(i!=state->fills.end())*i=fill;else state->fills.push_back(fill);for(auto&[k,t]:state->targets)state->ApplyFills(k,t);return true;}

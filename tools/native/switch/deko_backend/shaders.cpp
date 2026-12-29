@@ -48,11 +48,13 @@ struct CompilerWorker {
 };
 Shaders::Shaders(DkDevice d):device(d){DkMemBlockMaker m;dkMemBlockMakerDefaults(&m,d,Arena);m.flags=DkMemBlockFlags_Code|DkMemBlockFlags_CpuUncached|DkMemBlockFlags_GpuCached;code=dkMemBlockCreate(&m);if(!code)throw std::runtime_error("deko shader arena allocation failed");}
 Shaders::~Shaders(){if(code)dkMemBlockDestroy(code);}
-Module& Shaders::Get(DkStage stage,std::string source){
- // Exact canonical-source lookup avoids recomputing SHA-256 on every draw.
+Module& Shaders::Get(DkStage stage,std::string_view rawSource){
+ // Zero-copy transparent lookup avoids multi-KB GLSL heap copies on every draw.
  // Persistent disk entries remain SHA-256 checked below on cache misses.
- auto key=std::make_pair(int(stage),source);if(auto i=modules.find(key);i!=modules.end())return i->second;
- if(source.size()>1024*1024||source.find("#version 450")!=0)throw std::runtime_error("deko expects canonical GLSL450");
+ if(auto i=modules.find(ShaderKeyView{int(stage),rawSource});i!=modules.end())return i->second;
+ if(rawSource.size()>1024*1024||rawSource.find("#version 450")!=0)throw std::runtime_error("deko expects canonical GLSL450");
+ std::string source(rawSource);
+ ShaderKey key{int(stage),source};
  RetunedSwitchShader::Rewrite(source);
  if(stage==DkStage_Fragment){for(const auto*member:{"program.stages","inputs.constants"}){
   std::string expression=std::string(member)+"[stage]",selection="(";for(int n=0;n<5;n++)selection+="stage == "+std::to_string(n)+" ? "+member+"["+std::to_string(n)+"] : ";selection+=std::string(member)+"[5])";
@@ -77,6 +79,6 @@ Module& Shaders::Get(DkStage stage,std::string source){
   std::printf("deko shader compiled %s bytes=%zu\n",identity.c_str(),binary.size());
  }else std::printf("deko shader cache hit %s\n",identity.c_str());
  std::fflush(stdout);
- unsigned extent=(binary.size()+255u)&~255u;if(cursor+extent>Arena-DK_SHADER_CODE_UNUSABLE_SIZE)throw std::runtime_error("deko shader arena full");memcpy(static_cast<unsigned char*>(dkMemBlockGetCpuAddr(code))+cursor,binary.data(),binary.size());DkShaderMaker m;dkShaderMakerDefaults(&m,code,cursor);dkShaderInitialize(&result.shader,&m);cursor+=extent;if(!dkShaderIsValid(&result.shader))throw std::runtime_error("deko shader module invalid");return modules.emplace(key,std::move(result)).first->second;
+ unsigned extent=(binary.size()+255u)&~255u;if(cursor+extent>Arena-DK_SHADER_CODE_UNUSABLE_SIZE)throw std::runtime_error("deko shader arena full");memcpy(static_cast<unsigned char*>(dkMemBlockGetCpuAddr(code))+cursor,binary.data(),binary.size());DkShaderMaker m;dkShaderMakerDefaults(&m,code,cursor);dkShaderInitialize(&result.shader,&m);cursor+=extent;if(!dkShaderIsValid(&result.shader))throw std::runtime_error("deko shader module invalid");return modules.emplace(std::move(key),std::move(result)).first->second;
 }
 }

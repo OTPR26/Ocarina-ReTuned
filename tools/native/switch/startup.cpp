@@ -2,11 +2,14 @@
 #include <switch.h>
 #include <cstdio>
 #include <cstdint>
+#include <sys/stat.h>
 #include "fast/oot3d/retuned_startup_report.h"
 
 // Capture startup failures even if they occur in C++ static initializers,
 // before main's exception handler can report them. No game content is logged.
 extern "C" void userAppInit() {
+    mkdir("sdmc:/switch", 0777);
+    mkdir("sdmc:/switch/oot3dre", 0777);
     std::freopen("sdmc:/switch/oot3dre/runtime.log", "w", stdout);
     std::freopen("sdmc:/switch/oot3dre/runtime-error.log", "w", stderr);
     std::setbuf(stdout, nullptr);
@@ -14,8 +17,15 @@ extern "C" void userAppInit() {
     uint64_t available = 0, used = 0;
     const auto a = svcGetInfo(&available, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
     const auto b = svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
-    std::printf("Switch services initialized; memory results=%u,%u total=%llu used=%llu\n",
-        a, b, static_cast<unsigned long long>(available), static_cast<unsigned long long>(used));
+    const AppletType appletType = appletGetAppletType();
+    std::printf("Switch services initialized; applet=%d memory results=%u,%u total=%llu used=%llu\n",
+        int(appletType), a, b, static_cast<unsigned long long>(available), static_cast<unsigned long long>(used));
+    const bool fullMemoryTitle = appletType == AppletType_Application || appletType == AppletType_SystemApplication;
+    if (!fullMemoryTitle || (a == 0 && available < 1024ULL * 1024 * 1024)) {
+        const char* warning = "Applet mode detected (low memory). Hold R while launching an installed title for full-memory mode.";
+        std::fprintf(stderr, "Switch warning: %s\n", warning);
+        RetunedFrontend::StartupReport::Record(warning);
+    }
 }
 
 extern "C" void userAppExit() {

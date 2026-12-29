@@ -71,7 +71,7 @@ def stage(args):
     with zipfile.ZipFile(install / 'resources.o2r', 'w', zipfile.ZIP_DEFLATED) as archive:
         archive.write(shader, 'shaders/opengl/default.shader.glsl')
     shutil.copyfile(args.engine / 'config/oot3d_controls.switch.json', install / 'config/oot3d_controls.json')
-    config = {'Graphics': {'FrameRate': {'Mode': 'Original30'},
+    config = {'Graphics': {'SchemaVersion': 9, 'FrameRate': {'Mode': 'Original30'},
                            'TexturePacks': {'Azahar': {'LoadCustomTextures': False,
                                'LoadDirectory': 'sdmc:/switch/oot3dre/textures'}}}}
     if args.mobile_textures:
