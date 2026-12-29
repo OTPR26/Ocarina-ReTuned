@@ -81,9 +81,6 @@ static int RunPreparedAppleGame() {
         NSData* existing=[NSData dataWithContentsOfFile:settings];
         NSString* bundledTextures=BundledTexturePackPath(bundle);
 #if TARGET_OS_TV
-        if (bundledTextures) {
-            SDL_setenv("OOT3D_AZAHAR_LOAD_DIRECTORY", bundledTextures.UTF8String, 1);
-        }
         const bool hadExistingSettings=(existing != nil);
         NSMutableDictionary* document=existing ?
             [NSJSONSerialization JSONObjectWithData:existing options:NSJSONReadingMutableContainers error:&error] : [NSMutableDictionary dictionary];
