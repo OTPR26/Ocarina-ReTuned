@@ -31,7 +31,13 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preparation_cache import LocalCache, fingerprint
-from project_metadata import default_jobs, triaevum_revision
+try:
+    from project_metadata import default_jobs, triaevum_revision
+except ImportError:
+    def default_jobs(minimum=4, maximum=8):
+        return max(minimum, min(maximum, (os.cpu_count() or 4) - 1))
+    def triaevum_revision():
+        return '17218b0cfdb944645bb5cde5249f313dca7e53ce'
 from region_inputs import active_region, input_plan, normalize as normalize_regional_inputs
 
 PROJECT = Path(__file__).resolve().parents[2]

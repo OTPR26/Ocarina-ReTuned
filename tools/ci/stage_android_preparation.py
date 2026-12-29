@@ -91,9 +91,13 @@ def stage_kit(engine, base_apk, capstone, guest_patch, *, project=PROJECT):
                     elif name in ROOT_FILES or name.startswith(('sdk/', 'randomizer/')):
                         with base.open(entry) as source, new.open(copy(entry), 'w') as dest:
                             shutil.copyfileobj(source, dest)
-                cutscene = 'tools/reframed/apply_cutscene_input.py'
-                if 'project/' + cutscene not in new.namelist():
-                    new.write(project / cutscene, 'project/' + cutscene)
+                for extra in (
+                    'tools/reframed/apply_cutscene_input.py',
+                    'tools/native/project_metadata.py',
+                    'resources/version.json',
+                ):
+                    if 'project/' + extra not in new.namelist():
+                        new.write(project / extra, 'project/' + extra)
                 for root in ('engine', 'randomizer-engine'):
                     for path in sorted((current / root).rglob('*')):
                         if path.is_file():

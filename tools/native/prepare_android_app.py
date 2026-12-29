@@ -99,6 +99,8 @@ def add_randomizer_tools(assets, recipe=None):
                              'COPYING', 'NOTICE.md', 'UPSTREAM-LICENSE.md'):
                     replacements['project/tools/randomizer/' + name] = (source / name).read_bytes()
                 replacements['project/tools/native/rom_setup.py'] = (source.parent/'native/rom_setup.py').read_bytes()
+                replacements['project/tools/native/project_metadata.py'] = (source.parent/'native/project_metadata.py').read_bytes()
+                replacements['project/resources/version.json'] = (source.parents[1]/'resources/version.json').read_bytes()
             updated = stage / 'preparation-kit.zip'
             with zipfile.ZipFile(updated, 'w', compression=zipfile.ZIP_DEFLATED) as output:
                 for entry in original.infolist():
