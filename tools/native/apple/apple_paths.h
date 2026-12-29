@@ -33,3 +33,26 @@ static id ResolvePaths(id value, NSString* bundle, NSString* data) {
     }
     return value;
 }
+
+static NSString* BundledTexturePackPath(NSString* bundle) {
+    NSString* root = [bundle stringByAppendingPathComponent:@"Textures"];
+    NSFileManager* files = NSFileManager.defaultManager;
+    BOOL isDirectory = NO;
+    if (![files fileExistsAtPath:root isDirectory:&isDirectory] || !isDirectory) return nil;
+    NSArray<NSString*>* entries = [[files contentsOfDirectoryAtPath:root error:nil]
+        sortedArrayUsingSelector:@selector(compare:)];
+    NSString* fallback = nil;
+    NSString* preferred = nil;
+    NSCharacterSet* nonHex = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet];
+    for (NSString* entry in entries) {
+        NSString* candidate = [root stringByAppendingPathComponent:entry];
+        BOOL childDir = NO;
+        if (![files fileExistsAtPath:candidate isDirectory:&childDir] || !childDir) continue;
+        if (![files fileExistsAtPath:[candidate stringByAppendingPathComponent:@"pack.json"]]) continue;
+        if ([[entry lowercaseString] isEqualToString:@"0004000000033500"]) return candidate;
+        if (!preferred && entry.length == 16 && [entry rangeOfCharacterFromSet:nonHex].location == NSNotFound)
+            preferred = candidate;
+        if (!fallback) fallback = candidate;
+    }
+    return preferred ?: fallback;
+}

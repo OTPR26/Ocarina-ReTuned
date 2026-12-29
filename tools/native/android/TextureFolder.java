@@ -100,10 +100,12 @@ public final class TextureFolder {
  private void updateStartupConfig(String path)throws Exception{
   File config=new File(activity.getExternalFilesDir(null),"config/native-game.json");if(!config.isFile())return;
   JSONObject root=new JSONObject(new String(java.nio.file.Files.readAllBytes(config.toPath()),java.nio.charset.StandardCharsets.UTF_8));
-  JSONObject packs=root.optJSONObject("TexturePacks");if(packs==null){packs=new JSONObject();root.put("TexturePacks",packs);}
+  JSONObject graphics=root.optJSONObject("Graphics");if(graphics==null){graphics=new JSONObject();root.put("Graphics",graphics);}
+  JSONObject packs=graphics.optJSONObject("TexturePacks");if(packs==null){packs=new JSONObject();graphics.put("TexturePacks",packs);}
   JSONObject azahar=packs.optJSONObject("Azahar");if(azahar==null){azahar=new JSONObject();packs.put("Azahar",azahar);}
-  if(path.equals(azahar.optString("LoadDirectory")))return;
+  if(path.equals(azahar.optString("LoadDirectory"))&&azahar.optBoolean("LoadCustomTextures",false))return;
   azahar.put("LoadDirectory",path);azahar.put("LoadCustomTextures",true);
+  if(!graphics.has("SchemaVersion"))graphics.put("SchemaVersion",9);
   android.util.AtomicFile atomic=new android.util.AtomicFile(config);FileOutputStream output=atomic.startWrite();
   try{output.write(root.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));atomic.finishWrite(output);}catch(Exception e){atomic.failWrite(output);throw e;}
  }
