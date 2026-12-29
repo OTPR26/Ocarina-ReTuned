@@ -17,9 +17,14 @@ def install(engine):
             prefix=f'TouchHudWindowPoint({positions}[v*3],{positions}[v*3+1],'
             patch(header,prefix+'TouchHudAspect.load())',prefix+'controllerOverlayAspect)')
         patch(frame,before+'process.Memory(),*atlas,actionAtlas?&*actionAtlas:nullptr);',
-              '      const float controllerOverlayAspect=RetunedFrontend::TouchHudActive.load()\n'
-              '          ? RetunedFrontend::TouchHudAspect.load()\n'
-              '          : (height > 0 ? static_cast<float>(width)/height : 16.f/9.f);\n'+
+              '#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV)\n'
+              '      const float controllerOverlayAspect=RetunedFrontend::TouchHudAspect.load();\n'
+              '#else\n'
+              '      const auto controllerOverlaySize=titleRenderBackend?titleRenderBackend->OverlayOutputSize():std::array<uint32_t,2>{};\n'
+              '      const float controllerOverlayAspect=(controllerOverlaySize[0]&&controllerOverlaySize[1])\n'
+              '          ? static_cast<float>(controllerOverlaySize[0])/controllerOverlaySize[1]\n'
+              '          : (height > 0 ? static_cast<float>(width)/height : 16.f/9.f);\n'
+              '#endif\n'+
               before+'process.Memory(),*atlas,actionAtlas?&*actionAtlas:nullptr,controllerOverlayAspect);')
     if 'touchHud.ShadeBumperPositions(*dispatch.Memory);' in candidate.read_text():
         align_controller_overlay()

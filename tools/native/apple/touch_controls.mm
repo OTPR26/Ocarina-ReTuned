@@ -774,11 +774,10 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
     for (UIView* view in self.controlGroup.subviews) {
         view.hidden = hideGameplayControls;
     }
-    self.buttonZL.hidden=hideGameplayControls || inventory || !(self.extraShoulders || self.manualJump!=0);
-    self.buttonZR.hidden=hideGameplayControls || inventory || !(self.extraShoulders || self.manualJump!=0);
+    self.buttonZL.hidden=hideGameplayControls || !(self.extraShoulders || self.manualJump!=0);
+    self.buttonZR.hidden=hideGameplayControls || !(self.extraShoulders || self.manualJump!=0);
     self.leftStick.hidden = hideGameplayControls || inventory;
     self.rightStick.hidden = hideGameplayControls || inventory;
-    self.buttonMap.hidden = hideGameplayControls || inventory;
     self.buttonBack.hidden = hideGameplayControls;
     self.visibilityButton.hidden = !self.controlsEnabled;
     self.recoverySettingsButton.hidden = self.controlsEnabled;
@@ -812,11 +811,10 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
     CGFloat shoulderHeight = 34.5 * scale;
     CGFloat shoulderGap = 10.0 * scale;
     BOOL inventory = self.guestInventory && !self.layoutEditor;
-    BOOL pair = !inventory && (self.extraShoulders || self.manualJump != 0);
+    BOOL pair = self.extraShoulders || self.manualJump != 0;
     self.buttonZL.frame = CGRectMake(left, top, shoulderWidth, shoulderHeight);
     self.buttonL.frame =
-        CGRectMake(inventory ? (width - right - 2.0 * shoulderWidth - shoulderGap) : left,
-                   (pair ? CGRectGetMaxY(self.buttonZL.frame) + shoulderGap : top),
+        CGRectMake(left, (pair ? CGRectGetMaxY(self.buttonZL.frame) + shoulderGap : top),
                    shoulderWidth, shoulderHeight);
     self.buttonZR.frame =
         CGRectMake(width - right - shoulderWidth, top, shoulderWidth, shoulderHeight);
@@ -839,17 +837,10 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
     self.rightStick.userInteractionEnabled=!self.menuVisible && !inventory;
     self.leftStick.userInteractionEnabled=!inventory;
     CGFloat crossSize = 96.0 * scale;
-    if (inventory) {
-        crossSize = MIN(crossSize, width * 0.12);
-        self.cCross.frame = CGRectMake(width * 0.62 - crossSize * 0.5,
-                                       height * 0.315 - crossSize * 0.5,
-                                       crossSize, crossSize);
-    } else {
-        self.cCross.frame =
-            CGRectMake(std::max(8.0 * scale, left + (stickSize - crossSize) * 0.5 - 38.0 * scale),
-                       MAX(CGRectGetMaxY(self.buttonL.frame)+12.0*scale,height - bottom - stickSize - crossSize - 6.0 * scale),
-                       crossSize, crossSize);
-    }
+    self.cCross.frame =
+        CGRectMake(std::max(8.0 * scale, left + (stickSize - crossSize) * 0.5 - 38.0 * scale),
+                   MAX(CGRectGetMaxY(self.buttonL.frame)+12.0*scale,height - bottom - stickSize - crossSize - 6.0 * scale),
+                   crossSize, crossSize);
 
     CGFloat cHit = 30.0 * scale;
     CGFloat crossMidX = CGRectGetMidX(self.cCross.frame);
@@ -930,19 +921,17 @@ typedef NS_ENUM(NSInteger, RetunedButtonShape) {
     const CGFloat mapSize=MAX(36.0*scale, 44.0);
     self.buttonMap.frame=CGRectMake(faceCenterX-70.0*scale-mapSize*.5,
         CGRectGetMidY(self.buttonStart.frame)-mapSize*.5,mapSize,mapSize);
-    if (!inventory) {
-        [self applyPlacements];
-        if (width > 0 && height > 0) {
-            const CGPoint zr=[self.buttonZR.superview convertPoint:self.buttonZR.center toView:self];
-            RetunedTouchSetHudAnchor(8,zr.x/width,zr.y/height);
-            RetunedTouchSetHudScale(8,[self sizeForControl:@"ZR"]);
-            RetunedTouchSetHudDisplay(width,height);
-            for(unsigned slot=0;slot<8;++slot) {
-                UIView* view=slot<4?@[self.buttonA,self.buttonB,self.buttonX,self.buttonY][slot]:self.cButtons[slot-4];
-                const CGPoint center=[view.superview convertPoint:view.center toView:self];
-                RetunedTouchSetHudAnchor(slot,center.x/width,center.y/height);
-                RetunedTouchSetHudScale(slot,[self sizeForControl:ControlKeys()[slot<4?slot:10]]);
-            }
+    [self applyPlacements];
+    if (width > 0 && height > 0) {
+        RetunedTouchSetHudDisplay(width,height);
+        const CGPoint zr=[self.buttonZR.superview convertPoint:self.buttonZR.center toView:self];
+        RetunedTouchSetHudAnchor(8,zr.x/width,zr.y/height);
+        RetunedTouchSetHudScale(8,[self sizeForControl:@"ZR"]);
+        for(unsigned slot=0;slot<8;++slot) {
+            UIView* view=slot<4?@[self.buttonA,self.buttonB,self.buttonX,self.buttonY][slot]:self.cButtons[slot-4];
+            const CGPoint center=[view.superview convertPoint:view.center toView:self];
+            RetunedTouchSetHudAnchor(slot,center.x/width,center.y/height);
+            RetunedTouchSetHudScale(slot,[self sizeForControl:ControlKeys()[slot<4?slot:10]]);
         }
     }
     [self applyVisibility];

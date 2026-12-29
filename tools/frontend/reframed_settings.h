@@ -214,7 +214,11 @@ class Settings {
                     invoke("NativeHud_SetGroupScale",args);mGroupSizesApplied[i]=value;
                 }
             }
-            if(touchHud!=mTouchHudApplied){
+            // NativeTouchHud::PlaceItems zeroes the guest HUD item quads after copying
+            // them to the touch overlay, so NativeHud_SetScalePercent (which calls
+            // NativeHud_RebuildPositions) must run every frame while touchHud is active
+            // and once when turning it off to restore native HUD geometry.
+            if(touchHud||mTouchHudApplied){
                 constexpr std::array<uint32_t,4> sizes{0,75,100,125};
                 uint32_t value=sizes[mValues[3]];invoke("NativeHud_SetScalePercent",{&value,1});
             }
