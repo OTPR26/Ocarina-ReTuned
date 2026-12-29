@@ -165,10 +165,10 @@ public final class RomPreparationService extends Service {
     }
 
     private void finishWorker() {
+        running.set(false);
+        cancelFile = null;
+        randomizerJob = null;
         lifecycle.post(() -> {
-            running.set(false);
-            cancelFile = null;
-            randomizerJob = null;
             if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
             lifecycle.postDelayed(shutdown, 300);
@@ -224,7 +224,11 @@ public final class RomPreparationService extends Service {
                 internal.getAbsolutePath(), userdata.getAbsolutePath(), cancelFile.getAbsolutePath(), PreparationUpdate.expected(this), this);
         } catch (Exception error) {
             android.util.Log.e("ReTunedSetup", "Local preparation failed", error);
-            progress("error", error.getMessage() == null ? "Setup could not finish. Please choose your ROM and try again." : error.getMessage());
+            if ((cancelFile != null && cancelFile.exists()) || cancelRequested.get()) {
+                progress("cancelled", "Setup cancelled. Your ROM and saves are unchanged.");
+            } else {
+                progress("error", error.getMessage() == null ? "Setup could not finish. Please choose your ROM and try again." : error.getMessage());
+            }
         } finally {
             input.delete();
             if (selected != null) {
@@ -236,6 +240,9 @@ public final class RomPreparationService extends Service {
     }
 
     @Override public void onTimeout(int startId, int foregroundServiceType) {
+        cancelRequested.set(true);
+        try { if (cancelFile != null) new FileOutputStream(cancelFile).close(); }
+        catch (IOException ignored) { }
         progress("error", "Setup took too long. Your ROM and saves are unchanged; please retry.");
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();

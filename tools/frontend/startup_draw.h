@@ -21,36 +21,6 @@ extern "C" bool RetunedIsIPhone();
 namespace RetunedFrontend {
 inline ImTextureID StartupArt=0;
 inline bool AboutVisible=false;
-#if defined(__ANDROID__)
-inline bool AndroidStartupReportAction(const char* name, bool returnsNotice = false) {
- auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
- auto activity = static_cast<jobject>(SDL_AndroidGetActivity());
- if (!env || !activity) return false;
- auto type = env->GetObjectClass(activity);
- auto method = env->GetMethodID(type, name, returnsNotice ? "()Z" : "()V");
- bool notice = false;
- if (method) {
-  if (returnsNotice) notice = env->CallBooleanMethod(activity, method);
-  else env->CallVoidMethod(activity, method);
- }
- if (env->ExceptionCheck()) {env->ExceptionClear(); notice = false;}
- env->DeleteLocalRef(type);
- env->DeleteLocalRef(activity);
- return notice;
-}
-#endif
-#if !defined(__ANDROID__)
-inline bool ReportRequested = false;
-inline std::string ReportText;
-#endif
-inline void OpenStartupReport() {
-#if defined(__ANDROID__)
- AndroidStartupReportAction("retunedOpenStartupReport");
-#else
- ReportText = StartupReport::Report();
- ReportRequested = true;
-#endif
-}
 inline void DrawStartupNotice(float x, float y, float width) {
 #if defined(__ANDROID__)
  static bool visible = AndroidStartupReportAction("retunedStartupNotice", true);
@@ -63,9 +33,9 @@ inline void DrawStartupNotice(float x, float y, float width) {
  ImGui::TextDisabled("The app closed unexpectedly.");
  ImGui::PopTextWrapPos();
  ImGui::SetCursorPosX(x);
- if (ImGui::SmallButton("View error report")) OpenStartupReport();
+ if (ImGui::Button("View error report")) OpenStartupReport();
  ImGui::SameLine();
- if (ImGui::SmallButton("Dismiss")) {
+ if (ImGui::Button("Dismiss")) {
 #if defined(__ANDROID__)
   AndroidStartupReportAction("retunedDismissStartupNotice");
 #else
@@ -117,6 +87,8 @@ inline void DrawStartup(Fast::Fast3dGui& gui,bool settingsVisible) {
   }
 #if defined(__SWITCH__)
   constexpr float optionSize=42.f, headingScale=2.3f, subtitleSize=2.1f, versionScale=1.7f;
+#elif defined(__APPLE__) && TARGET_OS_TV
+  constexpr float optionSize=40.f, headingScale=1.6f, subtitleSize=1.5f, versionScale=1.1f;
 #elif defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
   constexpr float optionSize=38.f, headingScale=1.5f, subtitleSize=1.5f, versionScale=.7f;
 #else
@@ -195,7 +167,7 @@ inline void DrawStartup(Fast::Fast3dGui& gui,bool settingsVisible) {
    bool launch=false;
    if(randomizer.Available()) {
     const float arrowWidth=menu.Height*.7f;
-    const float modeWidth=std::max(ImGui::CalcTextSize("Randomizer").x,ImGui::CalcTextSize("Start game").x)+2.f*arrowWidth;
+    const float currentTextWidth=ImGui::CalcTextSize(label).x;
     const bool pressed=menuButton("##GameMode",0,true);
     if(ImGui::IsWindowAppearing())ImGui::SetItemDefaultFocus();
     const ImVec2 min=ImGui::GetItemRectMin(),max=ImGui::GetItemRectMax();
@@ -204,8 +176,10 @@ inline void DrawStartup(Fast::Fast3dGui& gui,bool settingsVisible) {
                  ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight,false)||
                  ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight,false));
     const float mouseX=ImGui::GetIO().MousePos.x;
+    const float leftArrowMin=max.x-arrowWidth-currentTextWidth-arrowWidth;
+    const float leftArrowMax=max.x-arrowWidth-currentTextWidth;
     const bool arrowClick=pressed&&ImGui::IsMouseReleased(ImGuiMouseButton_Left)&&
-                         ((mouseX>max.x-modeWidth&&mouseX<max.x-modeWidth+arrowWidth)||mouseX>max.x-arrowWidth);
+                         ((mouseX>=leftArrowMin&&mouseX<=leftArrowMax)||mouseX>=max.x-arrowWidth);
     if(cycleKey||arrowClick) {
      randomizer.SelectedAtStartup=!randomizer.SelectedAtStartup;
      SaveRandomizerPreferences();
@@ -280,11 +254,13 @@ inline void DrawStartup(Fast::Fast3dGui& gui,bool settingsVisible) {
   if(SetupVisible) {
    ImGui::SetNextWindowSize({std::min(w*.84f,f*31),0},ImGuiCond_Always);
    if(ImGui::BeginPopupModal("Game setup",&SetupVisible,ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::TextWrapped("This preview uses your prepared native game files. Saves and settings are kept in this app's own storage.");
-    ImGui::Spacing();ImGui::TextUnformatted("Game files: ready");
-    ImGui::TextWrapped("Choose and manage your texture pack under Settings > Graphics > Custom textures. Controller mappings and game options use the same settings before and during gameplay.");
+    ImGui::TextWrapped("Ocarina ReTuned uses your locally prepared game files. Saves and settings are kept in this app's own storage.");
+    ImGui::Spacing();ImGui::TextUnformatted(GameFilesReady?"Game files: ready":"Game files: not prepared yet");
+    ImGui::TextWrapped(GameFilesReady
+        ?"Choose and manage your texture pack under Settings > Graphics > Custom textures. Controller mappings and game options use the same settings before and during gameplay."
+        :"Prepare your supported decrypted USA or European Ocarina of Time 3D ROM to generate the local game files before starting gameplay.");
     if(ImGui::Button("Texture packs")){RequestedSettingsPage=static_cast<int>(SettingsPage::Graphics);Fast::Oot3d::RequestUnifiedSettings();SetupVisible=false;ImGui::CloseCurrentPopup();}
-    ImGui::SameLine();if(ImGui::Button("Done")){SetupVisible=false;ImGui::CloseCurrentPopup();}
+    ImGui::SameLine();if(ImGui::Button("Done")||ImGui::IsKeyPressed(ImGuiKey_Escape,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false)){SetupVisible=false;ImGui::CloseCurrentPopup();}
     ImGui::EndPopup();
    } else ImGui::OpenPopup("Game setup");
   }

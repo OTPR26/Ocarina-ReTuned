@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import signal
 import shutil
 import subprocess
@@ -30,12 +31,11 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preparation_cache import LocalCache, fingerprint
+from project_metadata import default_jobs, triaevum_revision
 from region_inputs import active_region, input_plan, normalize as normalize_regional_inputs
 
 PROJECT = Path(__file__).resolve().parents[2]
-RUNTIME_REVISION = '17218b0cfdb944645bb5cde5249f313dca7e53ce'
-CANONICAL_CODE = '16a6b0aa4c4784680220a6f780f7f8a73cfb205557aa9f9f0e705179e0613220'
-CANONICAL_ROMFS = 'dae620379c805e96a6187c212dc2b177cf5fdb0c184d526a06ebaeeaa481aa56'
+RUNTIME_REVISION = triaevum_revision()
 
 
 class SetupError(ValueError):
@@ -129,10 +129,14 @@ WINDOWS_COMPILER_TARGETS = {
 
 
 def desktop_randomizer_target(windows_tools):
-    if sys.platform == 'win32' and windows_tools is not None:
-        compiler = json.loads((windows_tools / 'toolchain-manifest.json').read_text())
-        return {'x86_64': 'windows-x64', 'aarch64': 'windows-arm64'}.get(
-            WINDOWS_COMPILER_TARGETS.get(compiler['abi']))
+    if sys.platform == 'win32':
+        if windows_tools is not None:
+            compiler = json.loads((windows_tools / 'toolchain-manifest.json').read_text())
+            return {'x86_64': 'windows-x64', 'aarch64': 'windows-arm64'}.get(
+                WINDOWS_COMPILER_TARGETS.get(compiler['abi']))
+        machine = platform.machine().lower()
+        return {'amd64': 'windows-x64', 'x86_64': 'windows-x64',
+                'arm64': 'windows-arm64', 'aarch64': 'windows-arm64'}.get(machine)
     if sys.platform.startswith('linux') and not hasattr(sys, 'getandroidapilevel'):
         return {'x86_64': 'linux-x64', 'aarch64': 'linux-arm64',
                 'arm64': 'linux-arm64'}.get(platform.machine().lower())
@@ -258,7 +262,34 @@ def desktop_preparation_guard(root):
         os.close(descriptor)
 
 
-def recover_desktop_lock(lock):
+def _process_alive(pid):
+    if type(pid) is not int or pid <= 0:
+        return False
+    if os.name == 'nt':
+        import ctypes
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return code.value == STILL_ACTIVE
+            return False
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OverflowError):
+        return True
+
+
+def recover_desktop_lock(lock, guarded=False):
     if lock.is_symlink():
         raise SetupError('Invalid preparation lock file.')
     try:
@@ -270,19 +301,13 @@ def recover_desktop_lock(lock):
     if not isinstance(owner, dict):
         return
     # A previous guarded worker cannot still hold the advisory lock.
-    if owner.get('desktop_guard') is True:
+    if guarded and owner.get('desktop_guard') is True:
         lock.unlink(missing_ok=True)
         return
-    # Older releases wrote only the PID. Reclaim a legacy lock only when
-    # that process is definitely absent on this machine.
+    # Reclaim a lock left behind by a crashed/terminated worker when its PID is gone.
     pid = owner.get('pid')
-    if type(pid) is int and pid > 0:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            lock.unlink(missing_ok=True)
-        except (PermissionError, OverflowError):
-            pass
+    if type(pid) is int and pid > 0 and not _process_alive(pid):
+        lock.unlink(missing_ok=True)
 
 
 @contextmanager
@@ -293,12 +318,12 @@ def installation_transaction(data_root):
         root.mkdir(parents=True, exist_ok=True)
         lock = root / '.rom-setup.lock'
         with desktop_preparation_guard(root) as guarded:
-            if guarded:
-                recover_desktop_lock(lock)
+            if guarded or os.name == 'nt':
+                recover_desktop_lock(lock, guarded=guarded)
             try:
                 descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             except FileExistsError as error:
-                raise SetupError('Another setup is running. If it was interrupted, close the app and remove .rom-setup.lock before retrying.') from error
+                raise SetupError(f'Another setup is running. If it was interrupted, close the app and remove {lock} before retrying.') from error
             try:
                 with os.fdopen(descriptor, 'w') as stream:
                     json.dump({'pid': os.getpid(), 'started': time.time(), 'desktop_guard': guarded}, stream)
@@ -390,7 +415,7 @@ def prepare_reframed_image(engine, work, ips, elf, readelf, aliases):
 
 class RomSetup:
     def __init__(self, *, engine, ips, elf, host, readelf='arm-none-eabi-readelf',
-                 cmake='cmake', cmake_args=(), jobs=2, progress=None, cancel=None, profile_root=None,
+                 cmake='cmake', cmake_args=(), jobs=None, progress=None, cancel=None, profile_root=None,
                  windows_tools=None, linux_tools=None, ui_resources=None, hd_font_coverage=None, dialogue_font=None, preparation_identity=None):
         if preparation_identity is not None and (len(preparation_identity) != 64 or any(c not in "0123456789abcdef" for c in preparation_identity)):
             raise SetupError("Invalid preparation identity")
@@ -402,7 +427,8 @@ class RomSetup:
         self.dialogue_font = Path(dialogue_font).resolve() if dialogue_font is not None else PROJECT / 'resources/fonts/ReTunedDialogue.qbf'
         self.bundled_dialogue_styles = dialogue_font is None
         self.readelf, self.cmake = str(readelf), str(cmake)
-        self.cmake_args, self.jobs = list(cmake_args), max(1, min(int(jobs), 8))
+        resolved_jobs = default_jobs() if jobs is None else int(jobs)
+        self.cmake_args, self.jobs = list(cmake_args), max(1, min(resolved_jobs, 8))
         self.progress = progress or (lambda event: None)
         self.cancel = cancel or threading.Event()
         self.log = None
@@ -428,9 +454,58 @@ class RomSetup:
             raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
         self.progress({'stage': stage, 'message': message})
 
-    def run(self, command, cwd=None):
+    def _terminate_process(self, process):
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                return
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            if os.name == 'nt':
+                process.kill()
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    return
+            process.wait()
+
+    def run(self, command, cwd=None, ninja_stage=None):
         if self.cancel.is_set():
             raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
+        if ninja_stage is not None:
+            pattern = re.compile(r'^\[(\d+)/(\d+)\]')
+            with subprocess.Popen(list(map(str, command)), cwd=cwd, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, env=self.environment,
+                                  start_new_session=os.name != 'nt', text=True, errors='replace') as process:
+                def reader():
+                    for line in process.stdout:
+                        if self.log is not None:
+                            self.log.write(line)
+                        match = pattern.match(line)
+                        if match:
+                            done, total = int(match.group(1)), int(match.group(2))
+                            self.progress({'stage': ninja_stage,
+                                'message': f'Building native game module ({done} of {total})…',
+                                'completed': done, 'total': total})
+                pump = threading.Thread(target=reader, daemon=True)
+                pump.start()
+                while process.poll() is None:
+                    if self.cancel.wait(0.2):
+                        self._terminate_process(process)
+                        pump.join(timeout=2)
+                        raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
+                pump.join(timeout=2)
+                if self.log is not None:
+                    self.log.flush()
+                if process.returncode:
+                    raise SetupError('A local preparation step failed. See setup.log for details; your existing game data and saves were preserved.')
+            return
         with subprocess.Popen(list(map(str, command)), cwd=cwd, stdout=self.log,
                               stderr=subprocess.STDOUT, env=self.environment, start_new_session=os.name != 'nt') as process:
             while process.poll() is None:
@@ -438,19 +513,7 @@ class RomSetup:
                 if observer is not None:
                     observer(process, command)
                 if self.cancel.wait(0.2):
-                    if os.name == 'nt':
-                        subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    else:
-                        os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        if os.name == 'nt':
-                            process.kill()
-                        else:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        process.wait()
+                    self._terminate_process(process)
                     raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
             if process.returncode:
                 raise SetupError('A local preparation step failed. See setup.log for details; your existing game data and saves were preserved.')
@@ -495,6 +558,19 @@ class RomSetup:
                 raise SetupError('Required local build tool is missing: ' + Path(tool).name)
         if sys.platform.startswith('linux'):
             self.verify_linux_compiler()
+        elif sys.platform == 'darwin':
+            self.verify_macos_compiler()
+
+    def verify_macos_compiler(self):
+        try:
+            compiler = subprocess.run(['xcrun', '--find', 'clang++'], env=self.environment,
+                capture_output=True, text=True, timeout=15)
+            sdk = subprocess.run(['xcrun', '--show-sdk-path'], env=self.environment,
+                capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise SetupError('Apple Command Line Tools are required to compile the game on Mac. Run "xcode-select --install" in Terminal and retry.') from error
+        if compiler.returncode != 0 or sdk.returncode != 0 or not compiler.stdout.strip() or not sdk.stdout.strip():
+            raise SetupError('Apple Command Line Tools (clang++ and macOS SDK) were not found. Run "xcode-select --install" in Terminal, accept the license if prompted, and retry.')
 
     def verify_linux_compiler(self):
         # Use CMake so compiler wrappers, toolchains, and flags match the title build.
@@ -677,6 +753,7 @@ class RomSetup:
             'runtime_revision': RUNTIME_REVISION, 'platform': platform.system(), 'architecture': platform.machine(),
             'private_local_artifact': True, 'redistributable': False,
             'files': {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob('*') if p.is_file()}})
+        pending_randomizer_active = None
         kit = getattr(self, 'randomizer_kit', None)
         if kit is not None:
             sys.path.insert(0, str(PROJECT / 'tools/randomizer'))
@@ -711,12 +788,15 @@ class RomSetup:
                 if target.startswith(('windows-', 'linux-')):
                     self.run([self.host, '--verify-title-plugin', result['module']])
                 retained = stage_runtime(result['manifest'], result['module'], store)
-            active = work / 'randomizer-active.json'
-            write_json(active, {'runtime': Path(retained['manifest']).parent.name})
-            os.replace(active, store / 'active.json')
+            pending_randomizer_active = (store, Path(retained['manifest']).parent.name)
         self.checkpoint('activating', 'Finishing setup…')
         target = activate(root, stage, installation_id,
             lambda target: launch_profile(self.profile_root or root, target, input_region=input_region), profile_root=self.profile_root)
+        if pending_randomizer_active is not None:
+            store, runtime_id = pending_randomizer_active
+            active = work / 'randomizer-active.json'
+            write_json(active, {'runtime': runtime_id})
+            os.replace(active, store / 'active.json')
         self.progress({'stage': 'complete', 'message': 'Setup complete. Your game is ready.', 'installation': str(target)})
         return target
 
@@ -786,7 +866,7 @@ class RomSetup:
         if sys.platform == 'darwin':
             args.append('-DCMAKE_OSX_ARCHITECTURES=arm64')
         self.run([*args, *self.cmake_args])
-        self.run([self.cmake, '--build', build, '--parallel', str(self.jobs)])
+        self.run([self.cmake, '--build', build, '--parallel', str(self.jobs)], ninja_stage='compiling')
         extension = '.dylib' if sys.platform == 'darwin' else '.dll' if os.name == 'nt' else '.so'
         library = build / ('triaevum_title_aot' + extension)
         return library
@@ -818,7 +898,7 @@ def launch_profile(root, installation, *, input_region=None):
                 arguments.extend([flag, value])
         return {**previous, 'arguments': arguments,
                 **({'native_input_region': input_region} if input_region is not None else {})}
-    desktop_interpolation = sys.platform == 'win32' or (
+    desktop_interpolation = sys.platform in ('win32', 'darwin') or (
         sys.platform.startswith('linux') and not hasattr(sys, 'getandroidapilevel'))
     timing = 'native30_interpolated' if desktop_interpolation else 'native30_no_interpolation'
     arguments = ['--a32-process-manifest', str(installation / 'process-manifest.json'),
@@ -892,7 +972,7 @@ def main():
         parser.add_argument('--' + field, type=Path)
     parser.add_argument('--readelf', default='arm-none-eabi-readelf')
     parser.add_argument('--cmake-arg', action='append', default=[])
-    parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--jobs', type=int, default=default_jobs())
     parser.add_argument('--progress-file', type=Path)
     parser.add_argument('--cancel-file', type=Path)
     args = parser.parse_args()
@@ -945,6 +1025,9 @@ def main():
             progress({'stage': 'checked', 'message': 'Local preparation tools are ready.'})
         else:
             setup.prepare(args.rom, args.data_root)
+    except SetupCancelled as cancelled:
+        progress({'stage': 'cancelled', 'message': str(cancelled)})
+        return 1
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         progress({'stage': 'error', 'message': storage_error_message(error, args.data_root or tempfile.gettempdir())})
         return 1

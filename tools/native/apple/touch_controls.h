@@ -20,6 +20,7 @@ void RetunedIOS_SetTouchControlsMenuVisible(int visible);
 void RetunedIOS_SetManualJump(int mode);
 void RetunedIOS_EditTouchLayout(void);
 void RetunedIOS_SetTouchDualLayout(int dual);
+void RetunedIOS_SetTouchInventoryMode(int active);
 
 #ifdef __cplusplus
 }

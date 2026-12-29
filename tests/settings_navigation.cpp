@@ -10,7 +10,7 @@ int main() {
   io.BackendFlags|=ImGuiBackendFlags_HasGamepad;
   unsigned char* pixels;int w,h;io.Fonts->GetTexDataAsRGBA32(&pixels,&w,&h);
   if(!television)ImGui::GetCurrentContext()->NavInputSource=ImGuiInputSource_Gamepad;
-  int page=0;bool option=false;bool openPopup=false;ImGuiID firstID=0,secondID=0;
+  int page=0;bool option=false,optionTwo=false;bool openPopup=false;ImGuiID firstID=0,secondID=0,leftOptID=0,rightOptID=0;
   auto frame=[&] {
    ImGui::NewFrame();SettingsNav.Begin(television);
    ImGui::SetNextWindowSize({900,600});ImGui::Begin("Settings");
@@ -24,8 +24,11 @@ int main() {
    ImGui::EndChild();ImGui::SameLine();
    ImGui::BeginChild("Page",{0,0},true);SettingsNav.PageBegun();
    ImGui::TextUnformatted("Non-interactive heading");
-   if(page==0)ImGui::Checkbox("First option",&option);
-   else ImGui::Checkbox("Graphics option",&option);
+   if(page==0){
+    ImGui::Checkbox("First option",&option);leftOptID=ImGui::GetItemID();
+    ImGui::SameLine();
+    ImGui::Checkbox("Second option",&optionTwo);rightOptID=ImGui::GetItemID();
+   } else ImGui::Checkbox("Graphics option",&option);
    if(openPopup){ImGui::OpenPopup("Test choice");openPopup=false;}
    if(ImGui::BeginPopup("Test choice")){ImGui::Selectable("Choice");ImGui::EndPopup();}
    ImGui::EndChild();ImGui::End();SettingsNav.End();ImGui::Render();
@@ -35,7 +38,14 @@ int main() {
   assert(SettingsNav.LastPane==SettingsNavigation::Pane::Categories);
   key(television?ImGuiKey_RightArrow:ImGuiKey_GamepadDpadRight);
   assert(SettingsNav.LastPane==SettingsNavigation::Pane::Page);
-  assert(ImGui::GetCurrentContext()->NavId!=0);
+  assert(ImGui::GetCurrentContext()->NavId==leftOptID);
+  // Horizontal movement within a multi-control row must stay on the page.
+  key(television?ImGuiKey_RightArrow:ImGuiKey_GamepadDpadRight);
+  assert(SettingsNav.LastPane==SettingsNavigation::Pane::Page);
+  assert(ImGui::GetCurrentContext()->NavId==rightOptID);
+  key(television?ImGuiKey_LeftArrow:ImGuiKey_GamepadDpadLeft);
+  assert(SettingsNav.LastPane==SettingsNavigation::Pane::Page);
+  assert(ImGui::GetCurrentContext()->NavId==leftOptID);
   key(television?ImGuiKey_Enter:ImGuiKey_GamepadFaceDown);
   assert(option);
   openPopup=true;frame();frame();

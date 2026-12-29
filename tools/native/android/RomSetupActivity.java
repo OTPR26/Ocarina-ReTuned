@@ -31,7 +31,7 @@ public class RomSetupActivity extends Activity {
             if (busy) progressClock.postDelayed(this, 1000);
         }
     };
-    private boolean busy, registered, starting, ignorePreviousStatus, driverChecked;
+    private boolean busy, cancelling, registered, starting, ignorePreviousStatus, driverChecked;
     private static final int STARTUP_BACKGROUND = Color.rgb(8, 7, 13);
     private TextView driverStatus;
     private ScrollView preparationPanel;
@@ -175,12 +175,20 @@ public class RomSetupActivity extends Activity {
                 }).show());
         startupMenu.addView(settings);
         Button about = startupButton("About");
-        about.setOnClickListener(view -> new android.app.AlertDialog.Builder(this)
-            .setTitle("Ocarina ReTuned").setMessage("Ocarina of Time 3D").setPositiveButton("Done", null).show());
+        about.setOnClickListener(view -> {
+            String ver = "";
+            try { ver = " v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+            catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("Ocarina ReTuned" + ver)
+                .setMessage("Ocarina of Time 3D with the ReFramed single-screen HUD.")
+                .setNeutralButton("Error report", (dialog, which) -> StartupDiagnostics.showReport(this))
+                .setPositiveButton("Done", null).show();
+        });
         startupMenu.addView(about);
         TextView version = text("OCARINA RETUNED", 15, false);
         try {
-            version.setText("OCARINA RETUNED  -  v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName + " Preview");
+            version.setText("OCARINA RETUNED  -  v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
         } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
         version.setTextSize(10);
         version.setTextColor(Color.rgb(153, 161, 176));
@@ -241,10 +249,13 @@ public class RomSetupActivity extends Activity {
             artwork.topMargin = Math.round(height*.55f-size*.5f);
             art.setLayoutParams(artwork);
             int margin = Math.min(dp(24), Math.round(width*.05f));
-            FrameLayout.LayoutParams menu = new FrameLayout.LayoutParams(Math.round(width*.44f), -2, Gravity.RIGHT | Gravity.BOTTOM);
+            boolean portrait = height > width;
+            FrameLayout.LayoutParams menu = new FrameLayout.LayoutParams(
+                portrait ? Math.max(dp(180), width - 2 * margin) : Math.round(width*.44f), -2, Gravity.RIGHT | Gravity.BOTTOM);
             menu.setMargins(0, 0, margin, dp(35));
             startupMenu.setLayoutParams(menu);
-            FrameLayout.LayoutParams content = new FrameLayout.LayoutParams(Math.round(width*.54f),
+            int panelWidth = portrait ? Math.max(dp(200), width - 2 * margin) : Math.round(width*.54f);
+            FrameLayout.LayoutParams content = new FrameLayout.LayoutParams(panelWidth,
                 Math.max(dp(100), height-title.getBottom()-dp(40)), Gravity.RIGHT | Gravity.BOTTOM);
             content.setMargins(0, 0, margin, dp(18));
             preparationPanel.setLayoutParams(content);
@@ -301,17 +312,33 @@ public class RomSetupActivity extends Activity {
         SaveFiles.launch(this);
     }
     private void requestCancel() {
+        cancelling = true;
         startService(new Intent(this, RomPreparationService.class).setAction(RomPreparationService.CANCEL));
         message.setText("Cancelling after the current preparation stage..."); cancel.setEnabled(false);
+    }
+    private void confirmCancel() {
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Cancel ROM preparation?")
+            .setMessage("Current compilation progress will be lost. Your ROM, saves, and existing prepared game stay unchanged.")
+            .setPositiveButton("Cancel setup", (dialog, which) -> requestCancel())
+            .setNegativeButton("Keep preparing", null).show();
     }
     private void showStatus(String stage, String value) {
         if (message == null || stage == null) return;
         if (!stage.equals("starting")) starting = false;
         busy = !(stage.equals("complete") || stage.equals("error") || stage.equals("cancelled"));
-        if ("generating".equals(stage)) value = "Generating native game code…";
-        else if ("compiling".equals(stage)) value = "Building the native game module…";
-        message.setText(value);
-        choose.setEnabled(!busy); cancel.setVisibility(busy ? View.VISIBLE : View.GONE); cancel.setEnabled(true);
+        if (!busy) cancelling = false;
+        if (cancelling && busy) {
+            message.setText("Cancelling after the current preparation stage...");
+        } else {
+            if (value == null || value.isEmpty()) {
+                if ("generating".equals(stage)) value = "Generating native game code…";
+                else if ("compiling".equals(stage)) value = "Building the native game module…";
+                else value = "";
+            }
+            message.setText(value);
+        }
+        choose.setEnabled(!busy); cancel.setVisibility(busy ? View.VISIBLE : View.GONE); cancel.setEnabled(!cancelling);
         spinner.setVisibility(busy || stage.equals("complete") ? View.VISIBLE : View.GONE);
         int position = PreparationProgress.position(stage, latestProgress == null ? -1 : latestProgress.optLong("completed", -1),
             latestProgress == null ? -1 : latestProgress.optLong("total", -1));
@@ -334,13 +361,19 @@ public class RomSetupActivity extends Activity {
         long started = latestProgress == null ? requestedAt : latestProgress.optLong("started_at", now);
         long elapsed = started == 0 ? 0 : Math.max(0, (busy || latestProgress == null ? now : latestProgress.optLong("updated_at", now)) - started);
         int percent = Math.round(100f * spinner.getProgress() / spinner.getMax());
-        String detail = percent + "%  ·  Elapsed " + PreparationProgress.duration(elapsed);
+        long completed = latestProgress == null ? -1 : latestProgress.optLong("completed", -1);
+        long total = latestProgress == null ? -1 : latestProgress.optLong("total", -1);
+        String detail = percent + "%";
+        if (total > 0 && completed >= 0) detail += " (" + Math.min(completed, total) + " / " + total + ")";
+        detail += "  ·  Elapsed " + PreparationProgress.duration(elapsed);
         if (busy) {
-            long remaining = latestProgress == null ? -1 : PreparationProgress.remaining(
-                Math.max(0, now - latestProgress.optLong("stage_started_at", now)),
-                latestProgress.optLong("completed", -1), latestProgress.optLong("total", -1),
-                latestProgress.optLong("previous_duration", -1));
-            detail += "\n" + PreparationProgress.estimate(remaining);
+            long stageElapsed = latestProgress == null ? elapsed : Math.max(0, now - latestProgress.optLong("stage_started_at", now));
+            long previousDuration = latestProgress == null ? -1 : latestProgress.optLong("previous_duration", -1);
+            long remaining = latestProgress == null ? -1 : PreparationProgress.remaining(stageElapsed, completed, total, previousDuration);
+            if (remaining >= 0) detail += "\n" + PreparationProgress.estimate(remaining);
+            else if (previousDuration > 0 && stageElapsed > previousDuration) detail += "\nTaking longer than previous run…";
+            else if (total > 0) detail += "\n" + PreparationProgress.estimate(-1);
+            else detail += "\nWorking on this step…";
         }
         progressDetails.setText(detail); progressDetails.setVisibility(View.VISIBLE);
     }
@@ -399,5 +432,5 @@ public class RomSetupActivity extends Activity {
         if (registered) { unregisterReceiver(statusReceiver); registered = false; }
         super.onPause();
     }
-    @Override public void onBackPressed() { if (!driverChecked) super.onBackPressed(); else if (busy) requestCancel(); else if (canLaunch()) launchGame(); else if (preparationPanel != null && preparationPanel.getVisibility() == View.VISIBLE) { preparationPanel.setVisibility(View.GONE); startupMenu.setVisibility(View.VISIBLE); startupMenu.getChildAt(0).requestFocus(); } else super.onBackPressed(); }
+    @Override public void onBackPressed() { if (!driverChecked) super.onBackPressed(); else if (busy) { if (!cancelling) confirmCancel(); } else if (canLaunch()) launchGame(); else if (preparationPanel != null && preparationPanel.getVisibility() == View.VISIBLE) { preparationPanel.setVisibility(View.GONE); startupMenu.setVisibility(View.VISIBLE); startupMenu.getChildAt(0).requestFocus(); } else super.onBackPressed(); }
 }

@@ -200,7 +200,7 @@ def switch_xml_dependency(engine):
 
 
 def switch(engine, work, out):
-    patch(engine)
+    patch(engine, apple=False)
     sdk = Path(os.environ['DEVKITPRO'])
     expected = json.loads((ROOT / 'tools/ci/switch-sdk.json').read_text())['sdk_files']
     for name, digest in expected.items():

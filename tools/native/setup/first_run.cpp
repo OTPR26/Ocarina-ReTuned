@@ -34,6 +34,7 @@
 #if defined(_WIN32)
 #include <windows.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #else
 #include <spawn.h>
 #include <sys/wait.h>
@@ -67,9 +68,9 @@ Path DefaultRoot() {
     if(!base)throw std::runtime_error("User home directory is unavailable");
     return Path(base)/"Library/Application Support/Ocarina ReTuned";
 #else
-    if(const char* base=std::getenv("XDG_DATA_HOME"))return Path(base)/"Ocarina ReTuned";
+    if(const char* base=std::getenv("XDG_DATA_HOME"); base && *base)return Path(base)/"Ocarina ReTuned";
     const char* base=std::getenv("HOME");
-    if(!base)throw std::runtime_error("User home directory is unavailable");
+    if(!base || !*base)throw std::runtime_error("User home directory is unavailable");
     return Path(base)/".local/share/Ocarina ReTuned";
 #endif
 }
@@ -147,7 +148,7 @@ std::string ChooseRom() {
     return GetOpenFileNameW(&dialog)?Text(Path(file)):std::string{};
 #else
 #if defined(__APPLE__)
-    const char* command="osascript -e 'POSIX path of (choose file with prompt \"Choose your decrypted Ocarina of Time 3D ROM\")' 2>/dev/null";
+    const char* command="osascript -e 'POSIX path of (choose file of type {\"3ds\", \"cci\", \"public.data\"} with prompt \"Choose your decrypted Ocarina of Time 3D ROM\")' 2>/dev/null";
 #else
     return {}; // Linux uses the in-app browser below, with no shell helper.
 #endif
@@ -185,9 +186,16 @@ struct RomBrowser {
                 if(RetunedRomPicker::IsRom(path)){selected=path;chosen=Text(path);}
                 else Open(path);
             }
-            if(ImGui::Button("Home")){const char* home=std::getenv("HOME");Open(home?Path(home):Path("/"));}
+            if(ImGui::Button("Home")){const char* home=std::getenv("HOME");Open(home&&*home?Path(home):Path("/"));}
             ImGui::SameLine();if(ImGui::Button("Computer"))Open("/");
-            ImGui::SameLine();if(ImGui::Button("Drives"))Open("/run/media");
+            ImGui::SameLine();
+            if(ImGui::BeginCombo("##drives","Drives")){
+                for(const char* root:{"/","/run/media","/media","/mnt"}){
+                    std::error_code ec;
+                    if(std::filesystem::is_directory(root,ec)&&!ec&&ImGui::Selectable(root))Open(root);
+                }
+                ImGui::EndCombo();
+            }
             ImGui::SameLine();if(ImGui::Button("Parent folder"))Open(directory.parent_path());
             if(!listing.error.empty())ImGui::TextWrapped("%s",listing.error.c_str());
             if(listing.truncated)ImGui::TextWrapped("Large folder: enter an exact path or choose a subfolder.");
@@ -206,7 +214,7 @@ struct RomBrowser {
             ImGui::BeginDisabled(!RetunedRomPicker::IsRom(selected));
             if(ImGui::Button("Open"))chosen=Text(selected);
             ImGui::EndDisabled();ImGui::SameLine();
-            if(ImGui::Button("Cancel"))ImGui::CloseCurrentPopup();
+            if(ImGui::Button("Cancel")||(!ImGui::IsAnyItemActive()&&ImGui::IsKeyPressed(ImGuiKey_Escape,false)))ImGui::CloseCurrentPopup();
             if(!chosen.empty())ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
@@ -307,16 +315,21 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
     const bool requiredUpdate=!requiredIdentity.empty()&&(!existingReady||!PreparedIdentityMatches(profile,requiredIdentity));
     if(!requested && existingReady && (requiredIdentity.empty()?existingCompatible:!requiredUpdate))return true;
     bool reusableInputs=false;
-    if(std::filesystem::is_directory(root/"verified-inputs")) {
-        for(const auto& entry:std::filesystem::directory_iterator(root/"verified-inputs"))
-            if(entry.is_directory()&&std::filesystem::is_regular_file(entry.path()/"receipt.json")){reusableInputs=true;break;}
+    {
+        std::error_code dirError;
+        if(std::filesystem::is_directory(root/"verified-inputs",dirError)&&!dirError) {
+            for(std::filesystem::directory_iterator it(root/"verified-inputs",dirError),end;!dirError&&it!=end;it.increment(dirError))
+                if(it->is_directory(dirError)&&!dirError&&std::filesystem::is_regular_file(it->path()/"receipt.json",dirError)){reusableInputs=true;break;}
+        }
     }
-    bool bundledWindowsTools=false;
+    bool bundledBuildTools=false;
 #if defined(_WIN32)
-    if(hasKit){try{bundledWindowsTools=Read(kit).contains("windows_tools");}catch(...){}}
+    if(hasKit){try{bundledBuildTools=Read(kit).contains("windows_tools");}catch(...){}}
+#elif defined(__linux__)
+    if(hasKit){std::error_code ec;bundledBuildTools=std::filesystem::is_directory(std::filesystem::absolute(kit).parent_path()/"build-tools/toolchain",ec)&&!ec;}
 #endif
     if(existingReady)status=reusableInputs?"Updating the prepared game from verified local inputs…":"This upgrade needs your ROM once. Saves, textures, and settings are preserved.";
-    if(!hasKit)status="The ROM preparation tools are missing from this preview. Install the preparation kit before continuing.";
+    if(!hasKit)status="The ROM preparation tools are missing from this package. Reinstall the complete release package before continuing.";
     if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER)!=0)throw std::runtime_error(SDL_GetError());
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS,SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
@@ -331,8 +344,8 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
 #endif
     SDL_GL_SetSwapInterval(1);ImGui::CreateContext();auto& io=ImGui::GetIO();
     io.ConfigFlags|=ImGuiConfigFlags_NavEnableKeyboard|ImGuiConfigFlags_NavEnableGamepad;
-    int pixelWidth,pixelHeight,width,height;SDL_GL_GetDrawableSize(window,&pixelWidth,&pixelHeight);SDL_GetWindowSize(window,&width,&height);
-    const float density=static_cast<float>(pixelWidth)/width;
+    int pixelWidth=0,pixelHeight=0,width=0,height=0;SDL_GL_GetDrawableSize(window,&pixelWidth,&pixelHeight);SDL_GetWindowSize(window,&width,&height);
+    const float density=(width>0&&pixelWidth>0)?std::clamp(static_cast<float>(pixelWidth)/width,1.f,4.f):1.f;
     ImFontConfig font;font.FontDataOwnedByAtlas=false;
     const ImWchar ranges[]={0x20,0xFF,0x2000,0x206F,0};
     io.Fonts->AddFontFromMemoryTTF(RetunedFrontend::InterfaceFont,sizeof(RetunedFrontend::InterfaceFont),20*density,&font,ranges);
@@ -345,10 +358,14 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
     if(auto* pixels=stbi_load_from_memory(RetunedFrontend::OcarinaArtwork,sizeof(RetunedFrontend::OcarinaArtwork),&artWidth,&artHeight,&components,4)){
         glGenTextures(1,&art);glBindTexture(GL_TEXTURE_2D,art);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,artWidth,artHeight,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);stbi_image_free(pixels);
     }
-    std::atomic<bool> running=false,finished=false;std::atomic<int> result=1;std::thread worker;
+    std::atomic<bool> running=false,finished=false,pickingRom=false;std::atomic<int> result=1;std::thread worker,pickerThread;
+    std::string pickedRom;
     auto preparationStarted=std::chrono::steady_clock::now();
+    auto lastProgressPoll=std::chrono::steady_clock::time_point{};
     int preparationStep=1;
+    long long completedUnits=-1,totalUnits=-1;
     long long previousDuration=-1,stageStartedAt=0;
+    bool cancelling=false,confirmQuit=false,failed=false;
     bool showPreparation=requested || existingReady || reusableInputs;
     bool close=false,success=false;std::string selected;char pathText[8192]{};Path progress=root/"setup-progress.json", cancel=root/"setup-cancel";
 #if !defined(_WIN32) && !defined(__APPLE__)
@@ -362,24 +379,50 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
             const auto resolve=[&](const char* name){return Text(base/FromText(metadata.at(name).get<std::string>()));};
             auto arguments=std::vector<std::string>{resolve("python"),resolve("script"),"--kit",Text(std::filesystem::absolute(kit)),"--host",Text(ExecutablePath()),"--data-root",Text(root),"--progress-file",Text(progress),"--cancel-file",Text(cancel)};
             if(reuse)arguments.push_back("--reuse-inputs");else {arguments.push_back("--rom");arguments.push_back(pathText);}
-            std::filesystem::create_directories(root);std::filesystem::remove(progress);std::filesystem::remove(cancel);running=true;preparationStep=1;preparationStarted=std::chrono::steady_clock::now();status="Starting local preparation...";
+            std::filesystem::create_directories(root);std::filesystem::remove(progress);std::filesystem::remove(cancel);
+            running=true;cancelling=false;failed=false;preparationStep=1;completedUnits=-1;totalUnits=-1;
+            preparationStarted=std::chrono::steady_clock::now();lastProgressPoll={};
+            status="Starting local preparation...";
             worker=std::thread([&,arguments]{result=Run(arguments);finished=true;});
-        }catch(const std::exception& e){status=e.what();}
+        }catch(const std::exception& e){status=e.what();failed=true;}
     };
     if(!requested&&requiredUpdate&&reusableInputs&&hasKit)beginPreparation(true);
     while(!close) {
         SDL_Event event;while(SDL_PollEvent(&event)){ImGui_ImplSDL2_ProcessEvent(&event);
-            if(event.type==SDL_QUIT&&!running)close=true;
+            if(event.type==SDL_QUIT){if(!running)close=true;else confirmQuit=true;}
             if(event.type==SDL_DROPFILE){if(!running){showPreparation=true;selected=event.drop.file;std::snprintf(pathText,sizeof(pathText),"%s",selected.c_str());}SDL_free(event.drop.file);}}
-        if(running){try {
-            const auto update=Read(progress);status=update.at("message").get<std::string>();
-            const auto stage=update.value("stage",std::string{});
-            previousDuration=update.value("previous_duration",-1LL);stageStartedAt=update.value("stage_started_at",0LL);
-            const char* stages[]={"checking","extracting","normalizing","assets","patching","translating","compiling","verifying","activating"};
-            for(int i=0;i<9;++i)if(stage==stages[i])preparationStep=i+1;
-            if(stage=="generating")preparationStep=6;
-        }catch(...){} }
-        if(finished.exchange(false)){running=false;if(worker.joinable())worker.join();success=result==0&&std::filesystem::is_regular_file(profile)&&(requiredIdentity.empty()||PreparedIdentityMatches(profile,requiredIdentity));if(success)close=true;else if(status.empty())status="Setup did not finish. Your existing files are unchanged.";}
+        if(!pickingRom && pickerThread.joinable()){
+            pickerThread.join();
+            if(!pickedRom.empty()){std::snprintf(pathText,sizeof(pathText),"%s",pickedRom.c_str());pickedRom.clear();}
+        }
+        if(running){
+            const auto nowClock=std::chrono::steady_clock::now();
+            if(nowClock-lastProgressPoll>=std::chrono::milliseconds(250)) {
+                lastProgressPoll=nowClock;
+                try {
+                    const auto update=Read(progress);
+                    if(!cancelling)status=update.at("message").get<std::string>();
+                    const auto stage=update.value("stage",std::string{});
+                    previousDuration=update.value("previous_duration",-1LL);stageStartedAt=update.value("stage_started_at",0LL);
+                    completedUnits=update.value("completed",-1LL);totalUnits=update.value("total",-1LL);
+                    const char* stages[]={"checking","extracting","normalizing","assets","patching","translating","compiling","verifying","activating"};
+                    for(int i=0;i<9;++i)if(stage==stages[i])preparationStep=i+1;
+                    if(stage=="generating")preparationStep=6;
+                }catch(...){}
+            }
+        }
+        if(finished.exchange(false)){
+            running=false;cancelling=false;
+            if(worker.joinable())worker.join();
+            try {
+                const auto update=Read(progress);
+                status=update.value("message",status);
+            }catch(...){}
+            success=result==0&&std::filesystem::is_regular_file(profile)&&(requiredIdentity.empty()||PreparedIdentityMatches(profile,requiredIdentity));
+            failed=!success;
+            if(success)close=true;
+            else if(status.empty())status="Setup did not finish. Your existing files are unchanged.";
+        }
         ImGui_ImplOpenGL3_NewFrame();ImGui_ImplSDL2_NewFrame();ImGui::NewFrame();
         ImGui::SetNextWindowPos({0,0});ImGui::SetNextWindowSize(io.DisplaySize);
         ImGui::Begin("Ocarina ReTuned / Startup",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings);
@@ -453,31 +496,47 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
             ImGui::Spacing();
             ImGui::TextWrapped("%s",status.c_str());
             if(running){
-                const float percent=static_cast<float>(preparationStep-1)/9.f;
+                const float subProgress=(totalUnits>0&&completedUnits>=0)
+                    ?std::clamp(static_cast<float>(completedUnits)/static_cast<float>(totalUnits),0.f,1.f):0.f;
+                const float percent=std::clamp((static_cast<float>(preparationStep-1)+subProgress)/9.f,0.f,1.f);
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram,ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
                 ImGui::ProgressBar(percent,{-1.f,ImGui::GetFrameHeight()});
                 ImGui::PopStyleColor();
                 const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-preparationStarted).count();
-                ImGui::Text("Elapsed %lld min %lld sec",static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
+                if(totalUnits>0&&completedUnits>=0)
+                    ImGui::Text("Step %d of 9 (%lld / %lld)  ·  Elapsed %lld min %lld sec",preparationStep,std::min(completedUnits,totalUnits),totalUnits,static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
+                else
+                    ImGui::Text("Step %d of 9  ·  Elapsed %lld min %lld sec",preparationStep,static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
                 const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-                const auto remaining=previousDuration>0&&stageStartedAt>0?previousDuration-(now-stageStartedAt):-1;
-                if(remaining<0)ImGui::TextUnformatted("Calculating time estimate…");
-                else if(remaining<60000)ImGui::TextUnformatted("About a minute or less left in this step");
-                else {
+                const auto stageElapsed=stageStartedAt>0?std::max(0LL,now-stageStartedAt):0LL;
+                long long remaining=-1;
+                if(totalUnits>0&&completedUnits>=2&&completedUnits<totalUnits&&stageElapsed>=10000)
+                    remaining=static_cast<long long>(static_cast<double>(stageElapsed)/completedUnits*(totalUnits-completedUnits));
+                else if(previousDuration>stageElapsed)
+                    remaining=previousDuration-stageElapsed;
+                if(remaining>=0&&remaining<60000)ImGui::TextUnformatted("About a minute or less left in this step");
+                else if(remaining>=60000) {
                     const auto low=std::max(1LL,static_cast<long long>(remaining*.8/60000+.5));
                     const auto high=std::max(low+1,static_cast<long long>(remaining*1.25/60000+.5));
                     ImGui::Text("About %lld–%lld min left in this step",low,high);
-                }
+                } else if(previousDuration>0&&stageElapsed>previousDuration)ImGui::TextUnformatted("Taking longer than previous run…");
+                else ImGui::TextUnformatted("Working on this step…");
             }
             if(!running) {
-                ImGui::Spacing();ImGui::BeginDisabled(!hasKit);ImGui::SetNextItemWidth(-1.f);ImGui::InputTextWithHint("##rom","ROM file - choose or drag it here",pathText,sizeof(pathText));
-                if(ImGui::Button("Choose ROM...")){
+                ImGui::Spacing();ImGui::BeginDisabled(!hasKit||pickingRom.load());ImGui::SetNextItemWidth(-1.f);ImGui::InputTextWithHint("##rom","ROM file - choose or drag it here",pathText,sizeof(pathText));
+                if(ImGui::Button(pickingRom.load()?"Choosing ROM…":"Choose ROM...")){
 #if !defined(_WIN32) && !defined(__APPLE__)
                     romBrowser.Begin();
+#elif defined(__APPLE__)
+                    if(!pickingRom.load()){
+                        pickingRom=true;
+                        pickerThread=std::thread([&]{pickedRom=ChooseRom();pickingRom=false;});
+                    }
 #else
                     auto chosen=ChooseRom();if(!chosen.empty())std::snprintf(pathText,sizeof(pathText),"%s",chosen.c_str());
 #endif
                 }
+                ImGui::SameLine();
                 ImGui::BeginDisabled(!pathText[0]);if(ImGui::Button("Prepare game"))beginPreparation(false);
                 ImGui::EndDisabled();
                 if(reusableInputs){if(ImGui::Button("Update prepared game"))beginPreparation(true);}
@@ -485,24 +544,62 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
 #if !defined(_WIN32) && !defined(__APPLE__)
                 auto chosen=romBrowser.Draw();if(!chosen.empty())std::snprintf(pathText,sizeof(pathText),"%s",chosen.c_str());
 #endif
+                if(failed) {
+                    ImGui::Spacing();
+                    if(ImGui::Button("Copy error"))ImGui::SetClipboardText(status.c_str());
+                    const Path logPath=root/"setup.log";
+                    if(std::filesystem::is_regular_file(logPath)) {
+                        ImGui::SameLine();
+                        if(ImGui::Button("Open setup.log")) {
+#if defined(__APPLE__)
+                            Run({"open",Text(logPath)},false,true);
+#elif defined(_WIN32)
+                            ShellExecuteW(nullptr,L"open",logPath.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+#else
+                            Run({"xdg-open",Text(logPath)},false,true);
+#endif
+                        }
+                    }
+                }
             }
             ImGui::Spacing();
             if(!running) {
-                ImGui::TextWrapped("Preparation stays on your computer. Saves and controller settings are preserved.");
+                ImGui::TextWrapped("Preparation stays on your computer and needs about 3 GB of free space (typically 5–15 minutes on first run). Saves and controller settings are preserved.");
                 ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                ImGui::TextWrapped("%s",bundledWindowsTools?"The included tools prepare your game.":"The first build requires local C++ build tools.");
+                ImGui::TextWrapped("%s",bundledBuildTools?"The included tools prepare your game.":"The first build requires local C++ build tools.");
                 ImGui::PopStyleColor();
             }
-            if(running){if(ImGui::Button("Cancel setup")){std::ofstream request(cancel);request<<"cancel";status="Cancelling after the current preparation stage...";}}
-            else {
+            if(running){
+                ImGui::BeginDisabled(cancelling);
+                if(ImGui::Button(cancelling?"Cancelling…":"Cancel setup")){
+                    cancelling=true;
+                    std::ofstream request(cancel);request<<"cancel";
+                    status="Cancelling after the current preparation stage...";
+                }
+                ImGui::EndDisabled();
+            } else {
                 if(existingReady && !requiredUpdate && ImGui::Button("Continue with existing game")){success=true;close=true;}
                 if(ImGui::Button("Back"))showPreparation=false;
+            }
+            if(confirmQuit){ImGui::OpenPopup("Cancel preparation?");confirmQuit=false;}
+            if(ImGui::BeginPopupModal("Cancel preparation?",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+                ImGui::TextWrapped("ROM preparation is still running. Cancel preparation and close? Your existing game and saves stay unchanged.");
+                if(ImGui::Button("Cancel & Close")){
+                    cancelling=true;
+                    std::ofstream request(cancel);request<<"cancel";
+                    status="Cancelling after the current preparation stage...";
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if(ImGui::Button("Keep running"))ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
             }
             ImGui::EndChild();
         }
         ImGui::End();
         ImGui::Render();SDL_GL_GetDrawableSize(window,&pixelWidth,&pixelHeight);glViewport(0,0,pixelWidth,pixelHeight);glClearColor(.031f,.027f,.051f,1);glClear(GL_COLOR_BUFFER_BIT);ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());SDL_GL_SwapWindow(window);
     }
+    if(pickerThread.joinable())pickerThread.join();
     if(worker.joinable())worker.join();std::filesystem::remove(cancel);if(controller)SDL_GameControllerClose(controller);
     if(art)glDeleteTextures(1,&art);
     ImGui_ImplOpenGL3_Shutdown();ImGui_ImplSDL2_Shutdown();ImGui::DestroyContext();SDL_GL_DeleteContext(context);SDL_DestroyWindow(window);SDL_Quit();return success;
@@ -551,10 +648,10 @@ int RetunedFinishPreparationRequest(int result) {
             const auto python=(base/FromText(kit.at("python").get<std::string>())).lexically_normal();
             const auto script=base/"project/tools/native/manage_player_models.py";
             if(!std::filesystem::is_regular_file(python)||!std::filesystem::is_regular_file(script))
-                throw std::runtime_error("Player-model tools are missing. Reinstall the complete Preview package.");
+                throw std::runtime_error("Player-model tools are missing. Reinstall the complete release package.");
             const int status=Run({Text(python),"-B",Text(script),"--data",Text(preparationProfile.parent_path())});
             if(status)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Ocarina ReTuned",
-                "The player-model manager could not start. Check that the complete Preview package is installed.",nullptr);
+                "The player-model manager could not start. Check that the complete release package (with Python/Tk) is installed.",nullptr);
         } catch(const std::exception& error) {
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Ocarina ReTuned",error.what(),nullptr);
         }

@@ -90,8 +90,10 @@ inline TouchHudBridge NativeTouchHud;
 inline std::vector<uint32_t> InitializeTouchHudBridge(const std::filesystem::path& manifest) {
  NativeTouchHud={};
  TouchGuestInventory=false;
-#if defined(__IOS__) || defined(__ANDROID__)
- std::ifstream input(manifest);nlohmann::json root;input>>root;
+ std::ifstream input(manifest);
+ if(!input)return {};
+ nlohmann::json root;
+ try { input>>root; } catch(...) { return {}; }
  if(!root.contains("reframed_frontend")||!root["reframed_frontend"].contains("touch_hud"))return {};
  const auto& b=root["reframed_frontend"]["touch_hud"];
  NativeTouchHud={b.at("upload_positions"),b.at("prepare_action"),b.at("positions"),b.at("pause_layout"),b.at("ocarina_layout"),b.at("action_source"),b.value("uvs",0u),b.value("action_owner",0u)};
@@ -100,7 +102,6 @@ inline std::vector<uint32_t> InitializeTouchHudBridge(const std::filesystem::pat
   NativeTouchHud.JumpBumperCount=b.at("manual_jump_bumper").value("quad_count",0u);
  }
  if(NativeTouchHud.Ready())return {NativeTouchHud.Upload,NativeTouchHud.PrepareAction};
-#endif
  return {};
 }
 }

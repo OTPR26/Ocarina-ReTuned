@@ -9,9 +9,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_SYSTEM_NAME STREQUAL "tvOS")
         set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/television_remote.mm" PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-        target_sources(oot3d_native_game PRIVATE "${CMAKE_CURRENT_LIST_DIR}/touch_controls.mm" "${CMAKE_CURRENT_LIST_DIR}/touch_input.cpp" "${CMAKE_CURRENT_LIST_DIR}/texture_folder.mm")
+        target_sources(oot3d_native_game PRIVATE "${CMAKE_CURRENT_LIST_DIR}/touch_controls.mm" "${CMAKE_CURRENT_LIST_DIR}/touch_input.cpp" "${CMAKE_CURRENT_LIST_DIR}/texture_folder.mm" "${CMAKE_CURRENT_LIST_DIR}/apple_run_transfer.mm")
         target_link_libraries(oot3d_native_game PRIVATE "-framework UniformTypeIdentifiers")
-        set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/texture_folder.mm" "${CMAKE_CURRENT_LIST_DIR}/touch_controls.mm" PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/texture_folder.mm" "${CMAKE_CURRENT_LIST_DIR}/touch_controls.mm" "${CMAKE_CURRENT_LIST_DIR}/apple_run_transfer.mm" PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     endif()
     target_compile_definitions(oot3d_native_game PRIVATE RETUNED_APPLE_MOBILE=1 __IOS__)
     set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/apple_main.mm" "${CMAKE_CURRENT_LIST_DIR}/startup_status.mm" PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -20,8 +20,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_SYSTEM_NAME STREQUAL "tvOS")
         MACOSX_BUNDLE TRUE OUTPUT_NAME OcarinaReTuned
         MACOSX_BUNDLE_GUI_IDENTIFIER io.github.otpr26.ocarinaretuned
         MACOSX_BUNDLE_BUNDLE_NAME "Ocarina ReTuned"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1.1"
-        MACOSX_BUNDLE_BUNDLE_VERSION "2"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0.0"
+        MACOSX_BUNDLE_BUNDLE_VERSION "32"
         BUILD_RPATH "@executable_path/Frameworks"
         INSTALL_RPATH "@executable_path/Frameworks")
 endif()

@@ -18,8 +18,10 @@ def main():
         else:
             result = {'textures_found': sum(1 for _ in discover(args.folder))}
         print(json.dumps(result, indent=2))
-    except (ValueError, OSError):
-        parser.exit(1, 'Input could not be validated; no game files or settings were changed.\n')
+    except (ValueError, OSError) as error:
+        detail = str(error).strip()
+        message = detail if detail else 'Input could not be validated.'
+        parser.exit(1, f'{message} No game files or settings were changed.\n')
 
 
 if __name__ == '__main__':

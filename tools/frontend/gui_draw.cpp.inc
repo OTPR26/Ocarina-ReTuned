@@ -29,16 +29,25 @@
             ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark),"Ocarina ReTuned");
             ImGui::SameLine();ImGui::TextUnformatted(" / Settings");
             ImGui::SameLine(std::max(ImGui::GetCursorPosX(),ImGui::GetWindowWidth()-ImGui::GetFontSize()*8));
-            if(ImGui::Button(RetunedFrontend::StartupVisible?"Back":"Resume",ImVec2(ImGui::GetFontSize()*6,0)))SetVisibility(false);
-#ifdef __APPLE__
+            const float headerButtonHeight=RetunedFrontend::MobileSettingsPlatform()?std::max(ImGui::GetFrameHeight(),44.f*scale):0.f;
+            if(ImGui::Button(RetunedFrontend::StartupVisible?"Back":"Resume",ImVec2(ImGui::GetFontSize()*6,headerButtonHeight)))SetVisibility(false);
+#if defined(__SWITCH__)
+            ImGui::TextDisabled("Minus or L3 + R3: settings. B: categories, then close.");
+#elif defined(__APPLE__)
             if(RetunedFrontend::TelevisionPlatform())ImGui::TextDisabled("Remote Back / B: categories, then close. View / Minus or L3 + R3: settings.");
-            else if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Select / View / Minus or L3 + R3: settings");
+            else if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Command + comma, F1, Select / View / Minus, or L3 + R3: settings");
 #else
-            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma: settings");
+            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma, F1, Select / View / Minus, or L3 + R3: settings");
 #endif
             ImGui::Separator();
             ImGui::BeginChild("##UnifiedContents",ImVec2(0,-ImGui::GetFontSize()*2.2f));mPanel.Draw();ImGui::EndChild();
-            ImGui::Spacing();ImGui::TextDisabled(RetunedFrontend::TelevisionPlatform()?"Directions: move. Right / Click / A: enter page. Left / Back / B: categories. Back / B again: close.":"Settings save automatically. Tap an option or use your controller.");
+            ImGui::Spacing();
+            const char* footerHint=RetunedFrontend::TelevisionPlatform()
+                ?"Directions: move. Right / Click / A: enter page. Left / Back / B: categories. Back / B again: close."
+                :RetunedFrontend::SwitchPlatform()
+                ?"Settings save automatically. Use your controller to navigate; B returns to categories."
+                :"Settings save automatically. Tap an option or use your controller.";
+            ImGui::TextDisabled("%s",footerHint);
         }
         ImGui::End();ImGui::GetStyle()=previous;ImGui::GetIO().FontGlobalScale=previousFontScale;ImGui::PopFont();
         RetunedFrontend::SettingsNav.End();

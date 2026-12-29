@@ -4,7 +4,7 @@ Open **Settings → Saves** from the startup screen. Save-file changes are avail
 
 ## Import and export
 
-- **Import saves:** choose expanded Ocarina of Time 3D USA in-game saves exported from Citra or Azahar: `save00.bin`–`save05.bin` and, optionally, `system.dat`. You can select individual files or a ZIP containing them. Confirm to replace matching files; other slots are kept.
+- **Import saves:** choose expanded Ocarina of Time 3D (USA or European) in-game saves exported from Citra or Azahar: `save00.bin`–`save05.bin` and, optionally, `system.dat`. You can select individual files or a ZIP containing them. Confirm to replace matching files; other slots are kept.
 - **Export saves:** choose where to write a ZIP containing the ordinary save files. Extract it before importing into an emulator that expects individual files.
 
 Emulator save states and whole emulator backups are not supported. The app validates filenames and sizes; this does not convert another region’s saves or repair damaged saves. Previous app saves are retained locally when an import replaces them.

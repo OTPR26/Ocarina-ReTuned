@@ -24,6 +24,13 @@ public:
         menu_.Start = [this](unsigned slot) {
             if (menu_.CanStart(slot, startup_()) && launcher_.Continue(slot)) { message_.clear(); UpdateStatus(); }
         };
+        menu_.Delete = [this](unsigned slot) {
+            if (menu_.CanDelete(slot, startup_())) {
+                message_.clear();
+                launcher_.Delete(slot);
+                Refresh();
+            }
+        };
         menu_.Import = [this](unsigned slot,const std::string& bundle) {
             if(menu_.CanCreate(slot,startup_()) && launcher_.Import(slot,bundle)) {
                 message_.clear();UpdateStatus();
@@ -37,7 +44,7 @@ public:
         Refresh();
     }
     ~MenuBinding() {
-        menu_.Refresh = {}; menu_.Create = {}; menu_.Start = {};
+        menu_.Refresh = {}; menu_.Create = {}; menu_.Start = {}; menu_.Delete = {};
         menu_.Import = {}; menu_.Export = {};
         launcher_.Cancel();
     }

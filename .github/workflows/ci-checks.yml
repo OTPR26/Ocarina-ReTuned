@@ -1,0 +1,83 @@
+name: Automated checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit-and-native-checks:
+    name: Python, Java, and C++ checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install native test headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-14 nlohmann-json3-dev
+      - name: Run Python unit test suites
+        run: |
+          PYTHONPATH=src python3 -m unittest discover -s tests -v
+          PYTHONPATH=src python3 -m unittest discover -s tests/switch -v
+          PYTHONPATH=src python3 -m unittest discover -s tools/randomizer -v
+          python3 tools/reframed/check_overlay_sync.py
+          python3 tests/spirv_embedding/check.py
+      - name: Compile and run standalone C and C++ unit tests
+        run: |
+          set -euo pipefail
+          mkdir -p build/ci-tests
+          for src in \
+            tests/cheats.cpp \
+            tests/duo_game_display.cpp \
+            tests/game_save.cpp \
+            tests/lower_equipment.cpp \
+            tests/manual_jump_hud.cpp \
+            tests/mobile_menu_scale.cpp \
+            tests/mobile_touch.cpp \
+            tests/movement_stick.cpp \
+            tests/native_audio_buffer.cpp \
+            tests/ocarina_lifecycle.cpp \
+            tests/output_gain.cpp \
+            tests/pause_close.cpp \
+            tests/randomizer_menu.cpp \
+            tests/reframed_scissor.cpp \
+            tests/render_resolution.cpp \
+            tests/save_sync.cpp \
+            tests/screen_layout.cpp \
+            tests/screen_mode_policy.cpp \
+            tests/settings_button.cpp \
+            tests/settings_categories.cpp \
+            tests/startup_layout.cpp \
+            tests/texture_aliases.cpp \
+            tests/texture_folder.cpp \
+            tests/texture_memory.cpp \
+            tests/touch_game_axes.cpp \
+            tests/touch_hud.cpp \
+            tests/touch_visibility.cpp
+          do
+            name="$(basename "$src" .cpp)"
+            g++-14 -std=c++20 -O1 -Itools/frontend -Itools/native/setup -Itests/lifecycle_stub "$src" -o "build/ci-tests/$name"
+            "build/ci-tests/$name"
+          done
+          g++-14 -std=c++20 -O1 -Itests/lifecycle_stub tests/mobile_lifecycle.cpp -o build/ci-tests/mobile_lifecycle
+          build/ci-tests/mobile_lifecycle
+          for src in tests/manual_jump_policy.c tests/minimap_toggle.c; do
+            name="$(basename "$src" .c)"
+            gcc-14 -std=c11 -O1 -Itools/reframed "$src" -o "build/ci-tests/$name"
+            "build/ci-tests/$name"
+          done
+          gcc-14 -std=c11 -O1 -Itools/reframed tests/screen_presentation.c tools/reframed/screen_presentation.c -o build/ci-tests/screen_presentation
+          build/ci-tests/screen_presentation

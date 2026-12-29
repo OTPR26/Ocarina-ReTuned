@@ -35,8 +35,10 @@ inline bool Checkbox(const char* label,bool* value){
 ''')
             shutil.copy2(ROOT / 'tools/native/android/dual_screen/display_state.h', root / 'android_display_state.h')
             (root / 'retuned_screen_probe.h').write_text('''#pragma once
+#include <atomic>
 #include "duo_game_display.h"
 namespace RetunedFrontend {
+inline std::atomic<bool> ProbeGuestDualActive{false};
 inline bool DuoProbeRequested(){
 #ifdef TEST_DESKTOP
 return false;

@@ -63,8 +63,8 @@ jobs:
         id: native_cache
         with:
           path: .compiler-cache
-          key: native-macos-arm64-v1-${{ github.sha }}
-          restore-keys: native-macos-arm64-v1-
+          key: native-macos-arm64-v2-${{ hashFiles('tools/native/**', 'tools/frontend/**', 'tools/reframed/**', 'tools/randomizer/**') }}
+          restore-keys: native-macos-arm64-v2-
       - name: Install native dependencies
         run: brew install ccache ninja cmake sdl2 glew libzip libpng nlohmann-json tinyxml2 spdlog libogg libvorbis opus opusfile shaderc molten-vk vulkan-loader vulkan-headers dylibbundler
       - name: Stage audited macOS 15 dependencies
@@ -158,7 +158,7 @@ jobs:
         if: always() && steps.native_cache.outputs.cache-hit != 'true'
         with:
           path: .compiler-cache
-          key: native-macos-arm64-v1-${{ github.sha }}
+          key: ${{ steps.native_cache.outputs.cache-primary-key }}
   android-services:
     name: Android ARM64 services
     if: inputs.platform != 'macos'

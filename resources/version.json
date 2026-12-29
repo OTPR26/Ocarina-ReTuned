@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "build": 32,
+  "triaevum_revision": "17218b0cfdb944645bb5cde5249f313dca7e53ce",
+  "reframed_revision": "cca2979884d5f67afeb61304ec7191bae2b83051",
+  "dekui_revision": "1f1e0e2ebfe52114709f718fad83a1b298f185c0",
+  "vcpkg_revision": "ef7dbf94b9198bc58f45951adcf1f041fcbc5ea0",
+  "llvm_mingw_tag": "20261006"
+}

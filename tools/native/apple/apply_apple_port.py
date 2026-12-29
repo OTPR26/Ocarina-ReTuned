@@ -28,6 +28,8 @@ def apply(engine):
     edit(cmake,'\tif(ANDROID)\n\t\tinclude(cmake/dependencies/android-vulkan.cmake)',
          '\tif((CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_SYSTEM_NAME STREQUAL "tvOS"))\n        include(cmake/dependencies/apple-vulkan.cmake)\n\telseif(ANDROID)\n\t\tinclude(cmake/dependencies/android-vulkan.cmake)')
     recipe=(runtime/'cmake/dependencies/android-vulkan.cmake').read_text()
+    if 'find_library(Vulkan_LIBRARY vulkan REQUIRED)' not in recipe:
+        raise ValueError('android-vulkan.cmake anchor missing')
     recipe=recipe.replace('find_library(Vulkan_LIBRARY vulkan REQUIRED)',
         'if(NOT EXISTS "${Vulkan_LIBRARY}")\n    message(FATAL_ERROR "Supply the matching iOS/tvOS MoltenVK library")\nendif()')
     (runtime/'cmake/dependencies/apple-vulkan.cmake').write_text(recipe)
@@ -56,7 +58,7 @@ def apply(engine):
          'void GfxWindowBackendSDL2::SetDimensions(uint32_t width, uint32_t height, int32_t posX, int32_t posY) {\n#if defined(__ANDROID__) || defined(__IOS__)')
     app=engine/'ports/apple'
     app.mkdir(parents=True,exist_ok=True)
-    for name in ('app.cmake','apple_main.mm','startup_status.h','startup_status.mm','patch_sdl_scenes.py','patch_sdl_motion.py','controller_motion_diagnostics.h','finalize_bundle.py','touch_controls.mm','touch_layout_editor.mm.inc','touch_controls.h','touch_input.cpp','touch_input_api.h','texture_folder.mm','television_remote.mm','television_resolution.h','apple_paths.h','background_failure.h'):
+    for name in ('app.cmake','apple_main.mm','apple_run_transfer.mm','startup_status.h','startup_status.mm','patch_sdl_scenes.py','patch_sdl_motion.py','controller_motion_diagnostics.h','finalize_bundle.py','touch_controls.mm','touch_layout_editor.mm.inc','touch_controls.h','touch_input.cpp','touch_input_api.h','texture_folder.mm','television_remote.mm','television_resolution.h','apple_paths.h','background_failure.h'):
         (app/name).write_text(Path(__file__).with_name(name).read_text())
     (app/'audit_frontend_settings.py').write_bytes(
         (Path(__file__).resolve().parents[1]/'audit_frontend_settings.py').read_bytes())

@@ -18,7 +18,19 @@ import time
 # The bundled project has the same layout as the desktop preparation kit.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from preparation_cache import fingerprint
+from generate_title_sources import validate_resume_sites
 from rom_setup import RomSetup, SetupCancelled, SetupError, digest, load_module, verify_preparation_source, write_json
+
+
+def write_json_atomic(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f'.{path.name}.{os.getpid()}.{threading.get_ident()}.tmp')
+    try:
+        temp.write_text(json.dumps(value, indent=2) + '\n')
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 MIB = 1024 * 1024
@@ -100,7 +112,7 @@ class AndroidRomSetup(RomSetup):
         if root is not None:
             physical_memory, available_memory = memory_snapshot()
             try:
-                write_json(root / 'setup-activity.json', {
+                write_json_atomic(root / 'setup-activity.json', {
                     'format': 'retuned_preparation_activity_v1', 'stage': stage,
                     'updated_at': time.time(), 'completed': completed, 'total': total,
                     'physical_bytes': physical_memory, 'available_bytes': available_memory})
@@ -134,7 +146,7 @@ class AndroidRomSetup(RomSetup):
             return result
         finally:
             try:
-                write_json(root / 'setup-activity.json', {
+                write_json_atomic(root / 'setup-activity.json', {
                     'format': 'retuned_preparation_activity_v1',
                     'stage': 'complete' if outcome == 'complete' else
                              'cancelled' if self.cancel.is_set() else 'error',
@@ -146,7 +158,7 @@ class AndroidRomSetup(RomSetup):
             # Diagnostic timings contain no ROM paths, source, or game data.
             # A diagnostic write must not invalidate a successful activation.
             try:
-                write_json(root / 'setup-timings.json', {
+                write_json_atomic(root / 'setup-timings.json', {
                     'format': 'retuned_android_preparation_timings_v1', 'outcome': outcome,
                     'seconds': round(time.monotonic() - started, 3),
                     'stages': self.stage_timings, 'compilation': self.compilation_statistics})
@@ -192,10 +204,14 @@ class AndroidRomSetup(RomSetup):
                 elif script.name in ('generate_title_sources.py', 'generate_whole_aot_cpp.py'):
                     # Avoid the upstream CLI's developer operational-input
                     # defaults. Every game path comes from this setup transaction.
-                    from whole_aot_cpp import generate
                     def option(flag):
                         return Path(arguments[arguments.index(flag) + 1])
-                    generate(option('--program'), option('--selection'), option('--code'),
+                    program = option('--program')
+                    code = option('--code')
+                    if '--observed-sites' in arguments:
+                        validate_resume_sites(program, code, option('--observed-sites'))
+                    from whole_aot_cpp import generate
+                    generate(program, option('--selection'), code,
                         option('--output'), shard_count=self.title_shards, shard_strategy=self.title_shard_strategy,
                         region_entries=frozenset(), memory_entries=frozenset(), local_state=False,
                         progress=lambda done, total: self.report_units('generating',
@@ -241,7 +257,7 @@ class AndroidRomSetup(RomSetup):
         root = getattr(self, 'diagnostic_root', None)
         if root is not None:
             try:
-                write_json(root / 'setup-activity.json', {
+                write_json_atomic(root / 'setup-activity.json', {
                     'format': 'retuned_preparation_activity_v1', 'stage': 'compiling',
                     'updated_at': time.time(), 'completed': completed, 'total': total,
                     'workers': workers, 'available_bytes': memory_snapshot()[1],

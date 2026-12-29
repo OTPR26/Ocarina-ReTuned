@@ -65,6 +65,8 @@ inline void SetAdaptiveTextureMemory(bool enabled) {
 inline bool LimitTextureMemory() {
 #if defined(__ANDROID__)
     return AndroidAdaptiveTextureMemory.load();
+#elif defined(__APPLE__) && !TARGET_OS_IPHONE
+    return AndroidAdaptiveTextureMemory.load();
 #elif defined(__APPLE__)
     return true;
 #else

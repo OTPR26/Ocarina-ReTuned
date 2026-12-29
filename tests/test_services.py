@@ -79,8 +79,9 @@ class ServicesTest(unittest.TestCase):
         save = self.root / 'user/save.bin'
         save.parent.mkdir()
         save.write_bytes(b'progress')
-        Settings(self.root).update({'language': 'fr'})
-        self.assertEqual(Settings(self.root).read()['language'], 'fr')
+        for lang in ('fr', 'de', 'it', 'es', 'en'):
+            Settings(self.root).update({'language': lang})
+            self.assertEqual(Settings(self.root).read()['language'], lang)
         self.assertEqual(save.read_bytes(), b'progress')
 
     def test_malformed_settings_preserved(self):

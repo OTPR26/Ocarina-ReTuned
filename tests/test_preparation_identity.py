@@ -56,6 +56,10 @@ class PreparationIdentityTests(unittest.TestCase):
             with zipfile.ZipFile(repacked, 'a') as archive:
                 archive.writestr('project/resources/fonts/interface/body.ttf', b'new menu font')
                 archive.writestr('project/tools/native/android/Menu.java', b'new menu layout')
+                archive.writestr('project/tools/native/package_macos.py', b'mac packaging edit')
+                archive.writestr('project/tools/native/apple/apple_main.mm', b'apple edit')
+                archive.writestr('project/tools/native/switch/prepare.py', b'switch edit')
+                archive.writestr('project/tools/native/setup/first_run.cpp', b'desktop ui edit')
             self.assertEqual(first, archive_identity(repacked, tools))
             # APK interface/version changes are deliberately outside this input set.
             (root / 'interface.ttf').write_bytes(b'new interface font')
@@ -85,6 +89,11 @@ class PreparationIdentityTests(unittest.TestCase):
             frontend.parent.mkdir(parents=True); frontend.write_text('new menu')
             font = root / 'project/resources/fonts/interface/body.ttf'
             font.parent.mkdir(parents=True); font.write_text('new interface font')
+            for unrelated in ('project/tools/native/android/RomSetupActivity.java',
+                              'project/tools/native/apple/apple_main.mm',
+                              'project/tools/native/switch/prepare.py',
+                              'project/tools/native/package_macos.py'):
+                u = root / unrelated; u.parent.mkdir(parents=True, exist_ok=True); u.write_text('unrelated change')
             metadata = json.loads(kit.read_text()); metadata['version'] = 'new app version'
             kit.write_text(json.dumps(metadata))
             self.assertEqual(first, stamp_desktop(kit))

@@ -126,32 +126,7 @@ jobs:
             -o capstone.tar.gz
           bash tools/ci/prepare_android_engine.sh engine
           (cd guest-patch && sha256sum -c SHA256SUMS)
-          # The published Android kit included this unused Mac packager. Keep
-          # its bytes stable so a Mac packaging fix cannot force Android setup.
-          git fetch --no-tags --depth=1 origin c6a450c95fae5183b95fa1b53e0d9038bb448e77
-          git show FETCH_HEAD:tools/native/package_macos.py > tools/native/package_macos.py
-          git show FETCH_HEAD:tools/native/prepare_android_app.py > tools/native/prepare_android_app.py
-          # Apple host startup is also unused by Android game preparation.
-          git fetch --no-tags --depth=1 origin b1f31541f9c02c034d217e30a98828829d392f95
-          git show FETCH_HEAD:tools/native/apple/apple_main.mm > tools/native/apple/apple_main.mm
-          git show FETCH_HEAD:tools/native/apple/finalize_bundle.py > tools/native/apple/finalize_bundle.py
-          git show FETCH_HEAD:tools/native/switch/prepare.py > tools/native/switch/prepare.py
-          # Desktop startup presentation has no effect on Android preparation.
-          git fetch --no-tags --depth=1 origin f8758f6339d8a3fc16226856df5b2756d4027489
-          git show FETCH_HEAD:tools/native/setup/first_run.cpp > tools/native/setup/first_run.cpp
-          # Host touch adapters do not participate in the local title build.
-          git fetch --no-tags --depth=1 origin ca0dac0c6786dc498cc6db83f8bc9e5132c32190
-          for file in touch_controls.h touch_controls.mm touch_input.cpp; do
-            git show "FETCH_HEAD:tools/native/apple/$file" > "tools/native/apple/$file"
-          done
-          # This exact script revision changes only desktop Unix locking.
-          # Keep the Android preparation identity stable until its script changes again.
-          if [ "$(git hash-object tools/native/rom_setup.py)" = 98a0abfff9bdac5887fbdd7e877989457e26dfe3 ]; then
-            git fetch --no-tags --depth=1 origin d09ea247f7f717d8befa04538ca0890b4ba60971
-            git show FETCH_HEAD:tools/native/rom_setup.py > tools/native/rom_setup.py
-          fi
           python tools/ci/stage_android_preparation.py --engine engine --base-apk base.apk --capstone capstone.tar.gz --guest-patch guest-patch/android
-          git restore tools/native/package_macos.py tools/native/prepare_android_app.py tools/native/apple/apple_main.mm tools/native/apple/finalize_bundle.py tools/native/switch/prepare.py tools/native/setup/first_run.cpp tools/native/apple/touch_controls.h tools/native/apple/touch_controls.mm tools/native/apple/touch_input.cpp tools/native/rom_setup.py
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

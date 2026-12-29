@@ -47,6 +47,7 @@ public:
     RunLauncher& operator=(const RunLauncher&) = delete;
     bool Create(unsigned slot, const std::string& seed);
     bool Continue(unsigned slot);
+    bool Delete(unsigned slot);
     // Platforms deliver document bytes after their picker returns. The host must
     // allow these operations only before starting a guest.
     bool Import(unsigned emptySlot, const std::string& bundle);

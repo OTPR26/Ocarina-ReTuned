@@ -33,6 +33,10 @@ public final class TouchOverlay extends View {
     private static native void displayMetrics(float density,float height);
     private static native int state(); // ready, menu, configured visibility
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Typeface labelTypeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL);
+    private final android.graphics.Path mapPath=new android.graphics.Path();
+    private static final int[] STATE_PRESSED={android.R.attr.state_pressed};
+    private static final int[] STATE_IDLE={};
     private final ArrayList<Control> controls=new ArrayList<>();
     private final SparseArray<Control> fingers=new SparseArray<>();
     private boolean menu=true, shown=true, configured=true, ready=false, blockedByMenu=false, floating=true, extras=false, itemIcons=false;
@@ -122,13 +126,21 @@ public final class TouchOverlay extends View {
         }
     }
     private boolean editTouch(MotionEvent event) {
+        int vw=getWidth(),vh=getHeight();
+        if(vw<=0||vh<=0)return true;
         int action=event.getActionMasked(),index=event.getActionIndex();
         if(action==MotionEvent.ACTION_DOWN) {
             float x=event.getX(),y=event.getY();
             for(int i=0;i<editButtons.length;i++)if(editButtons[i].contains(x,y)) {
                 if(i==0)finishEditing(true);
                 else if(i==1)finishEditing(false);
-                else {placement.clear();selected="";layoutControls();}
+                else {
+                    new android.app.AlertDialog.Builder(getContext())
+                        .setTitle("Reset touch layout?")
+                        .setMessage("Restore default positions and sizes for this layout? Tap Save to keep the reset.")
+                        .setPositiveButton("Reset",(d,w)->{placement.clear();selected="";layoutControls();invalidate();})
+                        .setNegativeButton("Cancel",null).show();
+                }
                 return true;
             }
             dragged=null;pinchPointer=-1;
@@ -146,11 +158,28 @@ public final class TouchOverlay extends View {
                 pinchDistance=(float)Math.hypot(event.getX(first)-event.getX(index),event.getY(first)-event.getY(index));
                 pinchSize=individualSizes[sizeIndex(dragged)];
                 for(Control c:controls)if(key(c).equals(selected)){
-                    RectF b=c.shape==3?dpadBounds:c.bounds;placement.set(selected,b.centerX()/getWidth(),b.centerY()/getHeight());break;
+                    RectF b=c.shape==3?dpadBounds:c.bounds;placement.set(selected,b.centerX()/vw,b.centerY()/vh);break;
                 }
             }
         } else if(action==MotionEvent.ACTION_POINTER_UP) {
-            if(event.getPointerId(index)==dragPointer||event.getPointerId(index)==pinchPointer){dragged=null;dragPointer=pinchPointer=-1;}
+            int released=event.getPointerId(index);
+            if(released==pinchPointer) {
+                pinchPointer=-1;
+                int remaining=event.findPointerIndex(dragPointer);
+                if(remaining>=0 && dragged!=null) {
+                    RectF bounds=dragged.shape==3?dpadBounds:dragged.bounds;
+                    dragX=event.getX(remaining)-bounds.centerX();dragY=event.getY(remaining)-bounds.centerY();
+                }
+            } else if(released==dragPointer) {
+                if(pinchPointer>=0 && dragged!=null) {
+                    dragPointer=pinchPointer;pinchPointer=-1;
+                    int remaining=event.findPointerIndex(dragPointer);
+                    if(remaining>=0) {
+                        RectF bounds=dragged.shape==3?dpadBounds:dragged.bounds;
+                        dragX=event.getX(remaining)-bounds.centerX();dragY=event.getY(remaining)-bounds.centerY();
+                    }
+                } else {dragged=null;dragPointer=-1;}
+            }
         } else if(action==MotionEvent.ACTION_MOVE&&dragged!=null) {
             int pointer=event.findPointerIndex(dragPointer);
             int second=event.findPointerIndex(pinchPointer);
@@ -158,7 +187,7 @@ public final class TouchOverlay extends View {
                 float distance=(float)Math.hypot(event.getX(pointer)-event.getX(second),event.getY(pointer)-event.getY(second));
                 placement.setSize(selected,TouchLayout.pinchedSize(pinchSize,distance,pinchDistance));layoutControls();
             } else if(pointer>=0&&pinchPointer<0) {
-                placement.set(selected,(event.getX(pointer)-dragX)/getWidth(),(event.getY(pointer)-dragY)/getHeight());
+                placement.set(selected,(event.getX(pointer)-dragX)/vw,(event.getY(pointer)-dragY)/vh);
                 layoutControls();
             }
         } else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL) {
@@ -167,9 +196,10 @@ public final class TouchOverlay extends View {
         invalidate();return true;
     }
     private void drawEditor(Canvas canvas) {
-        paint.setStyle(Paint.Style.FILL);paint.setColor(0xee08090f);
+        float density=getResources().getDisplayMetrics().density;
+        paint.setStyle(Paint.Style.FILL);paint.setColor(0x9908090f);
         canvas.drawRect(0,0,getWidth(),getHeight(),paint);
-        paint.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTypeface(labelTypeface);paint.setTextAlign(Paint.Align.CENTER);
         paint.setTextSize(14*unit);paint.setStrokeWidth(2*unit);
         for(Control c:controls) {
             if(c.shape==3&&c.id!=11)continue;
@@ -182,15 +212,15 @@ public final class TouchOverlay extends View {
             if(key(c).equals(selected))name+=" "+Math.round(individualSizes[sizeIndex(c)]*100)+"%";
             canvas.drawText(name,b.centerX(),b.centerY()-(paint.ascent()+paint.descent())/2,paint);
         }
-        float width=82*unit,gap=8*unit,x=getWidth()/2-(3*width+2*gap)/2,y=top;
+        float width=Math.max(82*unit,76*density),height=Math.max(34*unit,44*density),gap=8*unit,x=getWidth()/2-(3*width+2*gap)/2,y=top;
         String[] labels={"Save","Cancel","Reset"};
         for(int i=0;i<3;i++) {
-            RectF b=editButtons[i];b.set(x+i*(width+gap),y,x+i*(width+gap)+width,y+34*unit);
+            RectF b=editButtons[i];b.set(x+i*(width+gap),y,x+i*(width+gap)+width,y+height);
             paint.setColor(0xff253746);canvas.drawRoundRect(b,6*unit,6*unit,paint);
             paint.setColor(0xffffffff);canvas.drawText(labels[i],b.centerX(),b.centerY()-(paint.ascent()+paint.descent())/2,paint);
         }
         paint.setTextSize(12*unit);paint.setColor(0xffffffff);
-        canvas.drawText((dual?"Dual-screen":"Single-screen")+" layout · Drag to move · Pinch to resize",getWidth()/2,y+55*unit,paint);
+        canvas.drawText((dual?"Dual-screen":"Single-screen")+" layout · Drag to move · Pinch to resize",getWidth()/2,y+height+20*unit,paint);
     }
     private float controlSize=1;
     private float unit=1, left=0, right=0, bottom=0, top=0;
@@ -258,7 +288,10 @@ public final class TouchOverlay extends View {
     private void layoutControls() {
         for(int i=0;i<15;i++)individualSizes[i]=placement.size(TouchLayout.CONTROL_KEYS[i],controlScale(i));
         controls.clear();float w=getWidth(),h=getHeight();
-        unit=controlSize*Math.max(.82f,Math.min(1.35f,h/(390*getResources().getDisplayMetrics().density)))*getResources().getDisplayMetrics().density;
+        if(w<=0||h<=0)return;
+        float density=getResources().getDisplayMetrics().density;
+        float minTarget=44*density;
+        unit=controlSize*Math.max(.82f,Math.min(1.35f,h/(390*density)))*density;
         left=right=bottom=top=16*unit;
         WindowInsets insets=getRootWindowInsets();
         if(insets!=null&&android.os.Build.VERSION.SDK_INT>=30) {
@@ -288,7 +321,8 @@ public final class TouchOverlay extends View {
                 add(3,"Y",fx+(faceLayout==0?-44:0)*unit-fs/2,fy+(faceLayout==0?0:-44)*unit-fs/2,fs,fs,0);
             }
             {
-                add(6,"Start",w/2+62*unit,h-bottom-30*unit,76*unit,30*unit,1);
+                float sh=Math.max(30*unit,minTarget);
+                add(6,"Start",w/2+62*unit,h-bottom-sh,Math.max(76*unit,76*density),sh,1);
             }
             float cross=96*unit,cx=left,cy=Math.max(top+(extras?114:58)*unit,h-bottom-252*unit);
             if(guestInventory) {
@@ -297,7 +331,7 @@ public final class TouchOverlay extends View {
                 cy=h*.315f-cross/2;
             }
             dpadBounds.set(cx,cy,cx+cross,cy+cross);
-            if(!guestInventory)add(15,"",cx+cross+12*unit,cy+cross/3,36*unit,36*unit,0);
+            if(!guestInventory){float ms=Math.max(36*unit,minTarget);add(15,"",cx+cross+12*unit,cy+(cross-ms)/2,ms,ms,0);}
             add(11,"",cx+cross/3,cy,cross/3,cross/3,3);
             add(12,"",cx+cross/3,cy+2*cross/3,cross/3,cross/3,3);
             add(13,"",cx,cy+cross/3,cross/3,cross/3,3);
@@ -308,8 +342,10 @@ public final class TouchOverlay extends View {
                 add(2,"",w*.52f,0,w*.48f,h,2);
             }
         }
-        if((shown&&!menu)||layoutEditing)add(4,"Settings",w/2-138*unit,h-bottom-30*unit,76*unit,30*unit,1);
-        if(configured||layoutEditing)add(-1,"◉",w-right-30*unit,h-bottom-30*unit,30*unit,30*unit,0);
+        float sysH=Math.max(30*unit,minTarget);
+        if((shown&&!menu)||layoutEditing)add(4,"Settings",w/2-138*unit,h-bottom-sysH,Math.max(76*unit,76*density),sysH,1);
+        float eyeS=Math.max(30*unit,minTarget);
+        if(configured||layoutEditing)add(-1,"◉",w-right-eyeS,h-bottom-eyeS,eyeS,eyeS,0);
         // Menu controls use a temporary layout outside the inventory grid.
         // Keep the saved gameplay positions and HUD anchors intact.
         if(guestInventory&&!layoutEditing)return;
@@ -342,16 +378,17 @@ public final class TouchOverlay extends View {
                 if(layoutEditing&&!blockedByMenu)finishEditing(false);
                 cancelInputs();lastState=current;ready=(current&1)!=0;menu=(current&2)!=0;shown=(current&4)!=0;configured=(current&512)!=0;layoutControls();
             }
-        } catch(UnsatisfiedLinkError notLoaded) {postInvalidateOnAnimation();return;}
-        if(layoutEditing){drawEditor(canvas);postInvalidateOnAnimation();return;}
-        if(!ready||blockedByMenu){postInvalidateOnAnimation();return;}
+        } catch(UnsatisfiedLinkError notLoaded) {postInvalidateDelayed(100);return;}
+        if(layoutEditing){drawEditor(canvas);postInvalidateDelayed(50);return;}
+        if(!ready||blockedByMenu){postInvalidateDelayed(100);return;}
         float alpha=opacity();
         if(alpha!=lastOpacity){lastOpacity=alpha;opacityFilter=new ColorMatrixColorFilter(new ColorMatrix(new float[]{1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,alpha/.28f,0}));}
-        paint.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
+        paint.setTypeface(labelTypeface);
         paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(14*unit);
+        boolean activeAnim=fingers.size()>0||inventoryPointer>=0;
         for(Control c:controls) {
             if(c.shape==2) {
-                if(c.id==2&&dragLook){if(c.down&&android.os.SystemClock.uptimeMillis()-c.lastMove>50){axis(2,0);axis(3,0);}continue;}
+                if(c.id==2&&dragLook){if(c.down&&android.os.SystemClock.uptimeMillis()-c.lastMove>50){axis(2,0);axis(3,0);}else if(c.down)activeAnim=true;continue;}
                 if(!c.down){if(floating||c.id!=0)continue;}
                 paint.setColor(0x20ffffff);
                 paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2*unit);float stickScale=individualSizes[sizeIndex(c)];canvas.drawCircle(c.cx,c.cy,75*unit*stickScale,paint);
@@ -365,37 +402,38 @@ public final class TouchOverlay extends View {
                 }
                 continue;
             }
-            c.drawable.setState(c.down?new int[]{android.R.attr.state_pressed}:new int[]{});
+            c.drawable.setState(c.down?STATE_PRESSED:STATE_IDLE);
             c.drawable.setBounds(Math.round(c.bounds.left),Math.round(c.bounds.top),Math.round(c.bounds.right),Math.round(c.bounds.bottom));c.drawable.setColorFilter(opacityFilter);c.drawable.draw(canvas);
             paint.setStyle(Paint.Style.FILL);paint.setColor((Math.min(255,Math.round(37*alpha/.28f))<<24)|0xffffff);
             if(c.id==15) {
                 paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.5f*unit);
                 canvas.save();canvas.scale(individualSizes[14],individualSizes[14],c.bounds.left,c.bounds.top);
                 float x=c.bounds.left+10*unit,y=c.bounds.top+10*unit;
-                android.graphics.Path map=new android.graphics.Path();
-                map.moveTo(x,y+2*unit);map.lineTo(x+5*unit,y);map.lineTo(x+11*unit,y+3*unit);map.lineTo(x+16*unit,y+unit);
-                map.lineTo(x+16*unit,y+15*unit);map.lineTo(x+11*unit,y+17*unit);map.lineTo(x+5*unit,y+14*unit);map.lineTo(x,y+16*unit);map.close();
-                canvas.drawPath(map,paint);canvas.drawLine(x+5*unit,y,x+5*unit,y+14*unit,paint);canvas.drawLine(x+11*unit,y+3*unit,x+11*unit,y+17*unit,paint);
+                mapPath.rewind();
+                mapPath.moveTo(x,y+2*unit);mapPath.lineTo(x+5*unit,y);mapPath.lineTo(x+11*unit,y+3*unit);mapPath.lineTo(x+16*unit,y+unit);
+                mapPath.lineTo(x+16*unit,y+15*unit);mapPath.lineTo(x+11*unit,y+17*unit);mapPath.lineTo(x+5*unit,y+14*unit);mapPath.lineTo(x,y+16*unit);mapPath.close();
+                canvas.drawPath(mapPath,paint);canvas.drawLine(x+5*unit,y,x+5*unit,y+14*unit,paint);canvas.drawLine(x+11*unit,y+3*unit,x+11*unit,y+17*unit,paint);
                 canvas.restore();paint.setStyle(Paint.Style.FILL);
             }
             String label=c.label;
             if(shoulderLabels&&(c.id==9||c.id==10||c.id==104||c.id==105))label=c.id==9?"L":c.id==10?"R":c.id==104?"ZL":"ZR";
-            if(c.shape==3)label=c.id==11?"▲":c.id==12?"▼":c.id==13?"◀":"▶";
             boolean faceIcon = usesItemIcon(c.id, c.shape);
             paint.setTextSize((faceIcon?10:14)*unit*individualSizes[sizeIndex(c)]);
             canvas.drawText(label,faceIcon?c.bounds.left+c.bounds.width()*.8f:c.bounds.centerX(),(faceIcon?c.bounds.top+c.bounds.height()*.8f:c.bounds.centerY())-(paint.ascent()+paint.descent())/2,paint);
         }
-        postInvalidateOnAnimation();
+        if(activeAnim)postInvalidateOnAnimation();
+        else postInvalidateDelayed(100);
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
         if(layoutEditing)return editTouch(event);
-        if(!ready||blockedByMenu)return false;
+        if(!ready||blockedByMenu||getWidth()<=0||getHeight()<=0)return false;
         boolean inventoryNow=(state()&32768)!=0;
         if(inventoryNow!=guestInventory){
             cancelInputs();
             guestInventory=inventoryNow;
             layoutControls();
         }
+        invalidate();
         int action=event.getActionMasked(),index=event.getActionIndex(),id=event.getPointerId(index);
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
             float x=event.getX(index),y=event.getY(index);Control chosen=null;

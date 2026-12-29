@@ -55,6 +55,7 @@ inline void DrawRandomizerSettings() {
 inline void DrawRandomizerSlots(float inset) {
     auto& menu = RandomizerMenu;
     if (!menu.SlotsVisible || !menu.Available()) return;
+    static int pendingDeleteSlot = -1;
     if (ImGui::BeginChild("Randomizer games", {-inset, -ImGui::GetFontSize()*2-inset}, ImGuiChildFlags_NavFlattened)) {
         ImGui::SeparatorText("Randomizer");
         if (menu.Busy) {
@@ -63,10 +64,7 @@ inline void DrawRandomizerSlots(float inset) {
             const float progress = menu.PreparationPercent >= 0
                 ? static_cast<float>(menu.PreparationPercent) / 100.f
                 : -static_cast<float>(ImGui::GetTime() + 1.0);
-            const char* overlay = nullptr;
-#ifdef __ANDROID__
-            if (menu.PreparationPercent < 0) overlay = "0%";
-#endif
+            const char* overlay = menu.PreparationPercent < 0 ? "Preparing…" : nullptr;
             ImGui::ProgressBar(progress, {-1.f, 0.f}, overlay);
             ImGui::EndChild();
             return;
@@ -97,20 +95,62 @@ inline void DrawRandomizerSlots(float inset) {
                     if(ImGui::Button("Export run"))menu.ChooseExport(i);
                 }
                 ImGui::EndDisabled();
-            } else ImGui::TextWrapped("%s", slot.Message.c_str());
+                if (menu.Delete) {
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled(!menu.CanDelete(i, StartupVisible));
+                    if (ImGui::Button("Delete slot")) {
+                        pendingDeleteSlot = static_cast<int>(i);
+                        ImGui::OpenPopup("Delete randomizer slot?");
+                    }
+                    ImGui::EndDisabled();
+                }
+            } else {
+                ImGui::TextWrapped("%s", slot.Message.c_str());
+                if (menu.Delete) {
+                    ImGui::BeginDisabled(!menu.CanDelete(i, StartupVisible));
+                    if (ImGui::Button("Clear slot")) {
+                        pendingDeleteSlot = static_cast<int>(i);
+                        ImGui::OpenPopup("Delete randomizer slot?");
+                    }
+                    ImGui::EndDisabled();
+                }
+            }
+            if (ImGui::BeginPopupModal("Delete randomizer slot?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                const bool ready = slot.Status == RandomizerSlotStatus::Ready;
+                ImGui::TextWrapped(ready
+                    ? "Delete Slot %u and its saved progress? Export the run first if you want to keep a backup."
+                    : "Clear unavailable Slot %u so you can start a new randomized game here?",
+                    i + 1);
+                if (ImGui::Button("Delete")) {
+                    if (pendingDeleteSlot == static_cast<int>(i) && menu.CanDelete(i, StartupVisible)) {
+                        menu.Delete(i);
+                    }
+                    pendingDeleteSlot = -1;
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+                    ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+                    pendingDeleteSlot = -1;
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
             ImGui::PopID();
         }
         ImGui::Separator();
-        ImGui::BeginDisabled(menu.Busy || menu.TransferBusy);
+        const bool locked = menu.Busy || menu.TransferBusy;
+        const bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        ImGui::BeginDisabled(locked);
         if (ImGui::Button("Randomizer settings")) {
             RequestedSettingsPage = static_cast<int>(SettingsPage::Randomizer);
             menu.SlotsVisible = false;
             Fast::Oot3d::RequestUnifiedSettings();
-
         }
         ImGui::SameLine();
-        if (ImGui::Button("Back") || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
-            ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) menu.SlotsVisible = false;
+        const bool backKey = !locked && !popupOpen &&
+            (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false));
+        if (ImGui::Button("Back") || backKey) menu.SlotsVisible = false;
         ImGui::EndDisabled();
     }
     ImGui::EndChild();

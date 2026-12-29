@@ -234,6 +234,38 @@ public final class StartupDiagnostics extends Application {
                     .append(worker.optLong("cpu_ticks", -1)).append("; resident MiB ")
                     .append(worker.optLong("resident_bytes", 0) / 1048576);
             }
+            if ("error".equals(stage)) appendPreparationLogSummary(out, context);
+        } catch (Exception ignored) { }
+    }
+
+    private static void appendPreparationLogSummary(StringBuilder out, Context context) {
+        try {
+            java.io.File log = new java.io.File(context.getFilesDir(), "native-data/setup.log");
+            if (!log.isFile() || log.length() == 0) return;
+            long length = log.length();
+            long start = Math.max(0, length - 4096);
+            byte[] buffer = new byte[(int)(length - start)];
+            try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(log, "r")) {
+                raf.seek(start);
+                raf.readFully(buffer);
+            }
+            String[] lines = new String(buffer, java.nio.charset.StandardCharsets.UTF_8).split("\n");
+            StringBuilder summary = new StringBuilder();
+            int kept = 0;
+            for (int i = lines.length - 1; i >= 0 && kept < 8; i--) {
+                String line = lines[i].trim();
+                if (line.isEmpty()) continue;
+                String lower = line.toLowerCase(Locale.ROOT);
+                if (lower.contains("error") || lower.contains("failed") || lower.contains("undefined")
+                        || lower.contains("cannot") || lower.contains("killed") || lower.contains("memory")) {
+                    // Redact filesystem paths before adding to diagnostic report.
+                    String sanitized = line.replaceAll("/[A-Za-z0-9._/@+-]+", "<path>");
+                    if (sanitized.length() > 180) sanitized = sanitized.substring(0, 180) + "…";
+                    summary.insert(0, "\n  " + sanitized);
+                    kept++;
+                }
+            }
+            if (kept > 0) out.append("\nPreparation log highlights:").append(summary);
         } catch (Exception ignored) { }
     }
 }

@@ -134,4 +134,12 @@ RunSlot RunCatalog::Select(unsigned slot, const std::string& preparedRuntimeHash
         throw std::runtime_error("This run requires its matching prepared runtime");
     return run;
 }
+void RunCatalog::Delete(unsigned slot) {
+    const auto path = SlotPath(slot);
+    if (!std::filesystem::exists(path) && !std::filesystem::is_symlink(path))
+        return;
+    if (std::filesystem::is_symlink(path))
+        throw std::runtime_error("Refusing to delete a linked randomizer slot");
+    std::filesystem::remove_all(path);
+}
 }

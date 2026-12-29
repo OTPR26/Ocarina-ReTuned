@@ -63,15 +63,25 @@ public final class TextureFolder {
        if(!file.getCanonicalPath().startsWith(index.getCanonicalPath()+File.separator))throw new IOException("Invalid texture path");
        if(!file.getParentFile().isDirectory()&&!file.getParentFile().mkdirs())throw new IOException("Cannot index subfolder");
        if(lower.endsWith(".json")){try(FileOutputStream output=new FileOutputStream(file)){output.write(readUri(uri,4*1024*1024));}}
-       else{if(!file.createNewFile())throw new IOException("Duplicate texture filename");found.put(file.getAbsolutePath(),uri.toString());images++;}
+       else{if(!file.createNewFile())throw new IOException("Duplicate texture filename");found.put(file.getAbsolutePath(),uri.toString());images++;if((images%250)==0)status="Scanning texture folder: "+images+" textures found…";}
       }
      }
     }
     if(images==0)throw new IOException("No texture images found in that folder");
     try(FileOutputStream output=new FileOutputStream(new File(index,".document-links"))){output.write(new JSONObject(found).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
-    documents.putAll(found);preferences.edit().putString("index",index.getAbsolutePath()).putString("tree",tree.toString()).apply();
+    String previousIndex=preferences.getString("index","");
+    documents.clear();
+    documents.putAll(found);
+    preferences.edit().putString("index",index.getAbsolutePath()).putString("tree",tree.toString()).apply();
     synchronized(this){selection=index.getAbsolutePath();}
     status=images+" texture images found. Source files stay in your selected folder.";
+    // Clean up obsolete UUID index directories so repeated folder switches do not leak storage.
+    File linkRoot=new File(activity.getFilesDir(),"retuned-texture-links");
+    File[] siblings=linkRoot.listFiles();
+    if(siblings!=null)for(File sibling:siblings){
+     if(!sibling.getAbsolutePath().equals(index.getAbsolutePath()) && !sibling.getAbsolutePath().equals(previousIndex))delete(sibling);
+    }
+    if(!previousIndex.isEmpty() && !previousIndex.equals(index.getAbsolutePath()))delete(new File(previousIndex));
    }catch(Exception e){status="Could not use texture folder: "+message(e)+". Existing textures are unchanged.";delete(index);}
    finally{busy=false;}
   },"texture-folder-index").start();

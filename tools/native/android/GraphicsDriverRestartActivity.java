@@ -4,7 +4,10 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.*;
+import android.view.Gravity;
+import android.widget.*;
 
 /** Wait for SDL's owner to exit before starting a fresh driver session. */
 public final class GraphicsDriverRestartActivity extends Activity {
@@ -12,6 +15,17 @@ public final class GraphicsDriverRestartActivity extends Activity {
     private long deadline;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(Gravity.CENTER);
+        layout.setBackgroundColor(Color.rgb(8, 7, 13));
+        layout.addView(new ProgressBar(this));
+        TextView label = new TextView(this);
+        label.setText("Applying graphics driver…");
+        label.setTextColor(Color.rgb(239, 243, 250));
+        label.setPadding(0, Math.round(16 * getResources().getDisplayMetrics().density), 0, 0);
+        layout.addView(label);
+        setContentView(layout);
         deadline=SystemClock.uptimeMillis()+10000;
         check();
     }

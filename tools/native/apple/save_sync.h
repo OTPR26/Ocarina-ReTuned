@@ -8,6 +8,7 @@ bool RetunedSaveSyncRecoverLocal(const char* saves);
 void RetunedSaveSyncTick(bool startup);
 void RetunedSaveSyncRequest();
 void RetunedSaveSyncCommitted();
+bool RetunedSaveSyncAvailable();
 bool RetunedSaveSyncEnabled();
 void RetunedSaveSyncSetEnabled(bool enabled);
 void RetunedSaveSyncStatus(char* text, unsigned long size);

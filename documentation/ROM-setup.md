@@ -30,8 +30,8 @@ flow described below; they do not prepare ROMs on the device.
 
 ## Inputs and output
 
-The currently verified input is a clean, decrypted USA Ocarina of Time 3D
-cartridge dump (`.3ds` or `.cci`, program ID `0004000000033500`). Setup checks
+The currently verified inputs are clean, decrypted USA (`0004000000033500`) and European (`0004000000033600`) Ocarina of Time 3D
+cartridge dumps (`.3ds` or `.cci`). Setup checks
 extracted file sizes and SHA-256 identities before translation. It includes no
 keys or decryption service and uploads no ROM data.
 
@@ -48,7 +48,7 @@ Compiler optimization and floating-point settings are unchanged, and module
 linking, verification, and activation still occur only after every unit succeeds.
 The progress count reports completed units. Cancellation or a compiler failure
 stops and joins the remaining workers before temporary files are removed.
-A local `setup-timings.json` beside `setup.log` records stage durations for
+A local `setup-timings.json` (Android) or `preparation-times.json` (desktop) beside `setup.log` records stage durations for
 performance diagnosis without including ROM paths or game data.
 
 Generated game files are private local output. Never add them, test ROMs,

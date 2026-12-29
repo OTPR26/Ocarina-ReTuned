@@ -28,11 +28,25 @@ NSString* pendingExpected=nil;
 CKRecord* conflictRecord=nil;
 NSString* account=nil;
 NSString* baselineKey=nil;
+NSString* recordName=@RETUNED_ICLOUD_RECORD_ID;
 bool enabled=true, busy=false, conflict=false, request=true;
 bool forceLocal=false;
 NSString* forceRemoteDigest=nil;
 uint64_t generation=0;
 auto next=std::chrono::steady_clock::time_point{};
+NSString* DetectRecordName(NSString* savesDirectory) {
+ NSString* parent=savesDirectory.stringByDeletingLastPathComponent;
+ for(NSString* rel in @[@"verified-inputs/receipt.json",@"native-launch.json"]) {
+  NSData* bytes=[NSData dataWithContentsOfFile:[parent stringByAppendingPathComponent:rel]];
+  if(!bytes)continue;
+  id doc=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil];
+  if(![doc isKindOfClass:NSDictionary.class])continue;
+  id region=doc[@"region"];
+  if([region isKindOfClass:NSString.class] && [((NSString*)region).uppercaseString isEqualToString:@"EUR"])
+   return @"oot3d-eur-saves-v1";
+ }
+ return @RETUNED_ICLOUD_RECORD_ID;
+}
 dispatch_queue_t Queue() {
  static dispatch_queue_t q=dispatch_queue_create("io.github.otpr26.ocarinaretuned.save-sync",DISPATCH_QUEUE_SERIAL);
  return q;
@@ -160,7 +174,7 @@ void Finish(NSString* message, uint64_t version) {
  if(version!=generation)return;
  status=message;busy=false;
 }
-void Sync(NSData* local, bool overwrite, NSString* expectedRemote, uint64_t version) {
+void Sync(NSData* local, bool overwrite, NSString* expectedRemote, uint64_t version, NSString* activeRecord) {
  @autoreleasepool {
   NSString* containerID=@RETUNED_ICLOUD_CONTAINER;
   if(!containerID.length){Finish(@"iCloud requires a signed build with an enabled CloudKit container.",version);return;}
@@ -173,7 +187,7 @@ void Sync(NSData* local, bool overwrite, NSString* expectedRemote, uint64_t vers
       dispatch_async(Queue(),^{
        if(!user || userError){Finish(@"Could not check iCloud account. Local saves are unchanged.",version);return;}
        NSString* userID=user.recordName;
-       NSString* scope=[NSString stringWithFormat:@"%@/%@/%@",containerID,@RETUNED_ICLOUD_RECORD_ID,userID];
+       NSString* scope=[NSString stringWithFormat:@"%@/%@/%@",containerID,activeRecord,userID];
        NSString* key=[@"RetunedSaveSync.Base." stringByAppendingString:Hash([scope dataUsingEncoding:NSUTF8StringEncoding])];
        {
         std::scoped_lock guard(lock);
@@ -183,7 +197,7 @@ void Sync(NSData* local, bool overwrite, NSString* expectedRemote, uint64_t vers
         account=userID;baselineKey=key;
        }
        CKDatabase* db=container.privateCloudDatabase;
-       CKRecordID* recordID=[[CKRecordID alloc] initWithRecordName:@RETUNED_ICLOUD_RECORD_ID];
+       CKRecordID* recordID=[[CKRecordID alloc] initWithRecordName:activeRecord];
        [db fetchRecordWithID:recordID completionHandler:^(CKRecord* record,NSError* fetchError){
         dispatch_async(Queue(),^{
          {std::scoped_lock guard(lock);if(version!=generation || !enabled)return;}
@@ -247,10 +261,15 @@ extern "C" void RetunedSaveSyncConfigure(const char* saves) {
  if(!saves) {
   root=nil;generation++;busy=false;pending=nil;conflictRecord=nil;
   conflict=false;forceLocal=false;latestLocal=nil;request=false;
+#if TARGET_OS_TV
+  status=@"Randomizer saves stay isolated per slot on Apple TV.";
+#else
   status=@"Randomizer saves use run export and import.";
+#endif
   return;
  }
  root=[NSString stringWithUTF8String:saves];
+ recordName=DetectRecordName(root);
 #if TARGET_OS_TV
  RestoreTVBackup(NSUserDefaults.standardUserDefaults,root);
 #endif
@@ -261,6 +280,8 @@ extern "C" void RetunedSaveSyncConfigure(const char* saves) {
 #endif
 }
 extern "C" bool RetunedSaveSyncRecoverLocal(const char* saves) {
+ if(!saves || !*saves)return false;
+ std::scoped_lock guard(lock);
 #if TARGET_OS_TV
  return RestoreTVBackup(NSUserDefaults.standardUserDefaults,[NSString stringWithUTF8String:saves]);
 #else
@@ -291,8 +312,8 @@ extern "C" void RetunedSaveSyncTick(bool startup) {
  NSData* local=startup ? Snapshot(root) : latestLocal;
  if(!local){status=@"Waiting for a complete local save before syncing.";return;}
  latestLocal=local;busy=true;status=@"Checking iCloud saves…";
- bool overwrite=forceLocal;NSString* expectedRemote=forceRemoteDigest;forceLocal=false;uint64_t version=generation;
- dispatch_async(Queue(),^{Sync(local,overwrite,expectedRemote,version);});
+ bool overwrite=forceLocal;NSString* expectedRemote=forceRemoteDigest;forceLocal=false;uint64_t version=generation;NSString* activeRecord=recordName;
+ dispatch_async(Queue(),^{Sync(local,overwrite,expectedRemote,version,activeRecord);});
 }
 extern "C" void RetunedSaveSyncCommitted() {
  std::scoped_lock guard(lock);
@@ -302,6 +323,7 @@ extern "C" void RetunedSaveSyncCommitted() {
 #endif
 }
 extern "C" void RetunedSaveSyncRequest(){std::scoped_lock guard(lock);request=true;}
+extern "C" bool RetunedSaveSyncAvailable(){return std::strlen(RETUNED_ICLOUD_CONTAINER)!=0;}
 extern "C" bool RetunedSaveSyncEnabled(){std::scoped_lock guard(lock);return enabled;}
 extern "C" void RetunedSaveSyncSetEnabled(bool value){
  std::scoped_lock guard(lock);enabled=value;generation++;busy=false;pending=nil;conflictRecord=nil;conflict=false;request=true;

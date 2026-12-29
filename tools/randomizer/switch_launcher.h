@@ -1,4 +1,5 @@
 #pragma once
+#include "desktop_documents.h"
 #include "native_launcher.h"
 #include "launch_arguments.h"
 #include "retuned_frontend_state.h"
@@ -10,6 +11,7 @@ extern "C" const char retuned_switch_randomizer_id[] __attribute__((weak));
 namespace RetunedRandomizer {
 inline RetunedSetup::GameHandoff SwitchHandoff;
 inline std::unique_ptr<NativeLauncher> SwitchLauncher;
+inline std::unique_ptr<DesktopDocuments> SwitchDocuments;
 inline const std::filesystem::path SwitchData = "/switch/oot3dre/randomizer";
 inline std::vector<std::string> SwitchNormalArgs;
 inline bool SwitchChecked = false;
@@ -26,6 +28,9 @@ inline void TickSwitchLauncher() {
             std::fprintf(stderr, "Randomizer SD data does not match the installed title\n");
             return;
         }
+        const auto transferDir = SwitchData / "transfer";
+        std::error_code dirError;
+        std::filesystem::create_directories(transferDir, dirError);
         SwitchLauncher = std::make_unique<NativeLauncher>(SwitchData, SwitchData / "artifacts",
             PreparedRun{runtime / "process-manifest.json", marker}, menu,
             [] { return RetunedFrontend::StartupVisible; },
@@ -36,6 +41,8 @@ inline void TickSwitchLauncher() {
                 return SwitchHandoff.Queue({std::move(arguments), static_cast<int>(request.menuSlot),
                     !std::filesystem::exists(request.run.profile / "native/save00.bin")});
             });
+        SwitchDocuments = std::make_unique<DesktopDocuments>(
+            menu, transferDir, [] { return RetunedFrontend::StartupVisible; });
         menu.StartNormal = [] { SwitchHandoff.Queue({SwitchNormalArgs, -1, false}); };
     }
     if (SwitchLauncher) SwitchLauncher->Poll();
