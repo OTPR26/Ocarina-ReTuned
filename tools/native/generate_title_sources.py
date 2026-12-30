@@ -2,6 +2,7 @@
 """Lower only the explicit, locally prepared program; never use developer inputs."""
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 import hashlib
 import json
 import os
@@ -197,7 +198,8 @@ def generate_parallel(engine, program_path, selection_path, code_path, output, *
         ) as pool:
             for name, data in pool.map(_render_shard_worker, shard_tasks):
                 generated_files[name] = data
-    except (OSError, PermissionError):
+    except (OSError, PermissionError, BrokenProcessPool, RuntimeError) as error:
+        print(f'Parallel shard generation fell back to sequential mode: {error}', file=sys.stderr, flush=True)
         return w.generate(
             program_path, selection_path, code_path, output,
             shard_count=shard_count, shard_strategy=shard_strategy,
