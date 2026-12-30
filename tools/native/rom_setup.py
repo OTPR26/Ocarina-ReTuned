@@ -32,10 +32,12 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preparation_cache import LocalCache, fingerprint
 try:
-    from project_metadata import default_jobs, triaevum_revision
+    from project_metadata import can_overlap_randomizer, default_jobs, triaevum_revision
 except ImportError:
-    def default_jobs(minimum=4, maximum=8):
-        return max(minimum, min(maximum, (os.cpu_count() or 4) - 1))
+    def default_jobs(cap=16):
+        return max(2, min(cap, (os.cpu_count() or 4) - 1))
+    def can_overlap_randomizer():
+        return (os.cpu_count() or 4) >= 4
     def triaevum_revision():
         return '17218b0cfdb944645bb5cde5249f313dca7e53ce'
 from region_inputs import active_region, input_plan, normalize as normalize_regional_inputs
@@ -434,7 +436,7 @@ class RomSetup:
         self.bundled_dialogue_styles = dialogue_font is None
         self.readelf, self.cmake = str(readelf), str(cmake)
         resolved_jobs = default_jobs() if jobs is None else int(jobs)
-        self.cmake_args, self.jobs = list(cmake_args), max(1, min(resolved_jobs, 8))
+        self.cmake_args, self.jobs = list(cmake_args), max(1, min(resolved_jobs, 16))
         self.progress = progress or (lambda event: None)
         self.cancel = cancel or threading.Event()
         self.log = None
@@ -660,141 +662,224 @@ class RomSetup:
                 (work / 'model-romfs.bin').replace(work / 'romfs.bin')
         self.checkpoint('patching', 'Applying the ReTuned HUD and menu integration…')
         image = prepare_reframed_image(engine, work, self.ips, self.elf, self.readelf, asset_receipt['texture_hash_aliases'])
-        generated = work / 'title-source'
-        translation_inputs = {p.relative_to(a32).as_posix(): digest(p) for p in a32.rglob('*')
-            if p.is_file() and p.suffix in ('.py', '.json', '.csv') and '__pycache__' not in p.parts}
-        source_key = fingerprint({'format': 'retuned-title-sources-v1', 'runtime': RUNTIME_REVISION,
-            'tools': translation_inputs, 'generator': digest(PROJECT / 'tools/native/generate_title_sources.py'),
-            'shards': getattr(self, 'title_shards', 64), 'strategy': getattr(self, 'title_shard_strategy', 'stable'),
-            'image': {name: digest(image / name) for name in ('code.bin', 'inventory.csv', 'observed-sites.json')}})
-        # Source trees are large enough to evict reusable object files from a
-        # shared LRU. Keep one bounded source generation in a separate pool.
-        source_cache = getattr(self, 'source_cache', self.cache)
-        restored = source_cache.restore(source_key, generated)
-        if not restored and source_cache is not self.cache:
-            restored = self.cache.restore(source_key, generated)
-            if restored and source_cache.store(source_key, {
-                    p.relative_to(generated).as_posix(): p for p in generated.rglob('*') if p.is_file()}):
-                self.cache.discard(source_key)
-        if restored:
-            self.checkpoint('generating', 'Reusing verified native game code from this device…')
-        else:
-            if generated.exists():
-                shutil.rmtree(generated)
-            self.checkpoint('translating', 'Translating your game locally. This may take several minutes…')
-            # The generator reads instruction words from code.bin. The IR
-            # only needs the control-flow and function records.
-            self.run([sys.executable, a32 / 'whole_aot_program.py', '--code', image / 'code.bin',
-                '--inventory', image / 'inventory.csv', '--boundary-audit',
-                a32 / 'upstream/analysis/codebin_callable_boundary_residue_audit_166.csv',
-                '--observed-sites', image / 'observed-sites.json',
-                '--executable-size', str(next(s['file_size'] for s in json.loads((image / 'process-manifest.json').read_text())['process']['segments'] if s['name'] == 'text')),
-                '--output', work / 'aot-program.json'])
-            program = json.loads((work / 'aot-program.json').read_text())
-            if any(program['counts'].get(name, 0) for name in ('unclaimed_blocks', 'unresolved_static_edges')):
-                raise SetupError('Translation did not cover the complete game; setup was not activated.')
-            external = json.loads((a32 / 'whole_aot_functions.json').read_text())['external_functions']
-            excluded = {f['entry'] for f in external}
-            functions = [f for f in program['functions'] if f['entry'] not in excluded]
-            write_json(work / 'selection.json', {'format': 'oot3d_whole_aot_function_selection_v1',
-                'selection_mode': 'all_lowerable', 'functions': [{'entry': f['entry'], 'name': f['name'],
-                'reason': 'closed ReTuned native translation'} for f in functions],
-                'external_functions': external, 'performance_exclusions': [], 'selection_conflicts': [], 'closure_groups': []})
-            del program, functions
-            gc.collect()
-            self.run([sys.executable, PROJECT / 'tools/native/generate_title_sources.py', '--engine', engine,
-                '--program', work / 'aot-program.json',
-                '--selection', work / 'selection.json', '--code', image / 'code.bin', '--output', generated,
-                '--observed-sites', image / 'observed-sites.json',
-                '--shards', str(getattr(self, 'title_shards', 64)),
-                '--shard-strategy', getattr(self, 'title_shard_strategy', 'stable')])
-            source_cache.store(source_key, {p.name: p for p in generated.iterdir() if p.suffix in ('.cpp', '.h')})
-        sources = {p.name: digest(p) for p in generated.iterdir() if p.suffix in ('.cpp', '.h')}
-        write_json(generated / 'TITLE_SOURCE_MANIFEST.json', {
-            'format': 'triaevum_translated_title_source_v1', 'private_local_artifact': True,
-            'redistributable': False, 'files': sources})
-        self.checkpoint('compiling', 'Building the native game module…')
-        library = self.compile_title(work, generated)
-        self.checkpoint('verifying', 'Verifying the native module before activating setup…')
-        self.verify_title(library)
-        stage = work / 'installation'
-        stage.mkdir()
-        for source, name in ((work / 'canonical-code.bin', 'canonical-code.bin'), (image / 'code.bin', 'code.bin'), (inputs / 'exheader.bin', 'exheader.bin'),
-                             (work / 'romfs.bin', 'romfs.bin'), (library, library.name)):
-            shutil.move(source, stage / name)
-        installation_id = uuid.uuid4().hex
-        final = root / 'installations' / installation_id
-        manifest = json.loads((image / 'process-manifest.json').read_text())
-        if selected_models:
-            manifest['player_models'] = selected_models
-        if available_models:
-            manifest['available_player_models'] = available_models
-        manifest['source'].update(code_bin_path=str(final / 'code.bin'),
-            exheader_path=str(final / 'exheader.bin'), romfs_image_path=str(final / 'romfs.bin'))
-        write_json(stage / 'process-manifest.json', manifest)
-        equipment_art = load_module('_retuned_equipment_art', PROJECT / 'tools/native/prepare_lower_equipment_art.py')
-        asset_receipt['lower_equipment'] = equipment_art.prepare_romfs(
-            stage / 'romfs.bin', stage / 'lower-equipment')
-        shutil.move(work / 'ui-notices', stage / 'ui-notices')
-        if self.hd_font_coverage is not None:
-            asset_receipt['hd_font_coverage'] = ui_assets.verify_font_coverage(self.hd_font_coverage)
-            shutil.copyfile(self.hd_font_coverage, stage / 'font_coverage.zip')
-        else:
-            open_font = load_module('_retuned_open_font', PROJECT / 'tools/native/prepare_open_font.py')
-            native_font = ui_assets.RomFs(stage / 'romfs.bin').read('message/eu/ltn16.qbf')
-            if self.bundled_dialogue_styles:
-                font_manifest = open_font.pair_styles(native_font, PROJECT / 'resources/fonts', stage / 'font_coverage.zip')
-            else:
-                font_manifest = open_font.pair(native_font, self.dialogue_font.read_bytes(),
-                    stage / 'font_coverage.zip', PROJECT / 'resources/fonts/LICENSE.txt')
-            asset_receipt['dialogue_font'] = {'name': font_manifest['name'], 'license': 'OFL-1.1',
-                'source_sha256': digest(PROJECT / 'resources/fonts/ReTunedDialogue-Styles.json'
-                    if self.bundled_dialogue_styles else self.dialogue_font),
-                'styles': ['regular','bold'] if self.bundled_dialogue_styles else ['custom'],
-                'pack_sha256': digest(stage / 'font_coverage.zip')}
-        write_json(stage / 'ui-assets-receipt.json', asset_receipt)
-        write_json(stage / 'setup-receipt.json', {'format': 'retuned_local_setup_v1',
-            'input_region': input_region,
-            'preparation_identity': self.preparation_identity,
-            'runtime_revision': RUNTIME_REVISION, 'platform': platform.system(), 'architecture': platform.machine(),
-            'private_local_artifact': True, 'redistributable': False,
-            'files': {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob('*') if p.is_file()}})
-        pending_randomizer_active = None
         kit = getattr(self, 'randomizer_kit', None)
-        if kit is not None:
-            sys.path.insert(0, str(PROJECT / 'tools/randomizer'))
-            from prepare_rom import build_title
-            from stage_runtime import stage_runtime
-            self.checkpoint('compiling', 'Preparing Randomizer…')
+        randomizer_proc = None
+        randomizer_log = None
+        randomizer_log_path = None
+        randomizer_result_path = None
+        randomizer_temp = None
+        randomizer_build_root = None
+        original_jobs = self.jobs
+        if kit is not None and self.jobs >= 4 and can_overlap_randomizer():
             target = self.randomizer_target
+            rando_jobs = max(2, self.jobs // 2)
+            self.jobs = max(2, self.jobs - rando_jobs)
             if target.startswith('windows-'):
                 target_options = {'cmake_args': self.cmake_args}
-                build_directory = tempfile.TemporaryDirectory(prefix='retuned-')
+                randomizer_temp = tempfile.TemporaryDirectory(prefix='retuned-')
+                randomizer_build_root = Path(randomizer_temp.name)
             elif target.startswith('linux-'):
                 target_options = {'cmake_args': self.cmake_args}
-                build_directory = nullcontext(work / 'randomizer')
+                randomizer_build_root = work / 'randomizer'
             else:
                 headers = kit.parent / json.loads(kit.read_text())['json_include']
-                target_options = {'json_headers': headers}
-                build_directory = nullcontext(work / 'randomizer')
-            store = profile_root / 'randomizer/runtime-store'
-            # Windows tools can hit MAX_PATH when the build lives under the data directory.
-            with build_directory as build_root:
-                build_root = Path(build_root)
-                try:
-                    result = build_title(rom, kit, self, target, build_root, target_options,
-                                         input_cache=self.input_cache if rom is None else None,
-                                         region=input_region)
-                except (OSError, ValueError, subprocess.CalledProcessError):
-                    if sys.platform == 'win32':
-                        build_log = build_root / 'build/build.log'
-                        if build_log.is_file():
-                            self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
-                    raise
-                if target.startswith(('windows-', 'linux-')):
-                    self.run([self.host, '--verify-title-plugin', result['module']])
-                retained = stage_runtime(result['manifest'], result['module'], store)
-            pending_randomizer_active = (store, Path(retained['manifest']).parent.name)
+                target_options = {'json_headers': str(headers)}
+                randomizer_build_root = work / 'randomizer'
+            spec_path = work / 'randomizer-spec.json'
+            randomizer_result_path = work / 'randomizer-result.json'
+            randomizer_log_path = work / 'randomizer-setup.log'
+            write_json(spec_path, {
+                'rom': str(rom) if rom is not None else None,
+                'kit': str(kit),
+                'engine': str(self.engine),
+                'ui_resources': str(self.ui_resources),
+                'cmake': self.cmake,
+                'jobs': rando_jobs,
+                'target': target,
+                'work': str(randomizer_build_root),
+                'target_options': target_options,
+                'input_cache_dir': str(self.input_cache.root) if rom is None else None,
+                'region': input_region,
+            })
+            child_env = dict(self.environment)
+            py_entries = [str(PROJECT / 'tools/native'), str(PROJECT / 'tools/randomizer')]
+            if child_env.get('PYTHONPATH'):
+                py_entries.append(child_env['PYTHONPATH'])
+            child_env['PYTHONPATH'] = os.pathsep.join(py_entries)
+            randomizer_log = randomizer_log_path.open('w', encoding='utf-8')
+            randomizer_proc = subprocess.Popen(
+                [sys.executable, str(PROJECT / 'tools/randomizer/prepare_rom.py'),
+                 '--build-title-json', str(spec_path), '--result-json', str(randomizer_result_path)],
+                stdout=randomizer_log, stderr=subprocess.STDOUT,
+                env=child_env, start_new_session=os.name != 'nt',
+            )
+        try:
+            generated = work / 'title-source'
+            translation_inputs = {p.relative_to(a32).as_posix(): digest(p) for p in a32.rglob('*')
+                if p.is_file() and p.suffix in ('.py', '.json', '.csv') and '__pycache__' not in p.parts}
+            source_key = fingerprint({'format': 'retuned-title-sources-v1', 'runtime': RUNTIME_REVISION,
+                'tools': translation_inputs, 'generator': digest(PROJECT / 'tools/native/generate_title_sources.py'),
+                'shards': getattr(self, 'title_shards', 64), 'strategy': getattr(self, 'title_shard_strategy', 'stable'),
+                'image': {name: digest(image / name) for name in ('code.bin', 'inventory.csv', 'observed-sites.json')}})
+            # Source trees are large enough to evict reusable object files from a
+            # shared LRU. Keep one bounded source generation in a separate pool.
+            source_cache = getattr(self, 'source_cache', self.cache)
+            restored = source_cache.restore(source_key, generated)
+            if not restored and source_cache is not self.cache:
+                restored = self.cache.restore(source_key, generated)
+                if restored and source_cache.store(source_key, {
+                        p.relative_to(generated).as_posix(): p for p in generated.rglob('*') if p.is_file()}):
+                    self.cache.discard(source_key)
+            if restored:
+                self.checkpoint('generating', 'Reusing verified native game code from this device…')
+            else:
+                if generated.exists():
+                    shutil.rmtree(generated)
+                self.checkpoint('translating', 'Translating your game locally. This may take several minutes…')
+                # The generator reads instruction words from code.bin. The IR
+                # only needs the control-flow and function records.
+                self.run([sys.executable, a32 / 'whole_aot_program.py', '--code', image / 'code.bin',
+                    '--inventory', image / 'inventory.csv', '--boundary-audit',
+                    a32 / 'upstream/analysis/codebin_callable_boundary_residue_audit_166.csv',
+                    '--observed-sites', image / 'observed-sites.json',
+                    '--executable-size', str(next(s['file_size'] for s in json.loads((image / 'process-manifest.json').read_text())['process']['segments'] if s['name'] == 'text')),
+                    '--output', work / 'aot-program.json'])
+                program = json.loads((work / 'aot-program.json').read_text())
+                if any(program['counts'].get(name, 0) for name in ('unclaimed_blocks', 'unresolved_static_edges')):
+                    raise SetupError('Translation did not cover the complete game; setup was not activated.')
+                external = json.loads((a32 / 'whole_aot_functions.json').read_text())['external_functions']
+                excluded = {f['entry'] for f in external}
+                functions = [f for f in program['functions'] if f['entry'] not in excluded]
+                write_json(work / 'selection.json', {'format': 'oot3d_whole_aot_function_selection_v1',
+                    'selection_mode': 'all_lowerable', 'functions': [{'entry': f['entry'], 'name': f['name'],
+                    'reason': 'closed ReTuned native translation'} for f in functions],
+                    'external_functions': external, 'performance_exclusions': [], 'selection_conflicts': [], 'closure_groups': []})
+                del program, functions
+                gc.collect()
+                self.run([sys.executable, PROJECT / 'tools/native/generate_title_sources.py', '--engine', engine,
+                    '--program', work / 'aot-program.json',
+                    '--selection', work / 'selection.json', '--code', image / 'code.bin', '--output', generated,
+                    '--observed-sites', image / 'observed-sites.json',
+                    '--shards', str(getattr(self, 'title_shards', 64)),
+                    '--shard-strategy', getattr(self, 'title_shard_strategy', 'stable')])
+                source_cache.store(source_key, {p.name: p for p in generated.iterdir() if p.suffix in ('.cpp', '.h')})
+            sources = {p.name: digest(p) for p in generated.iterdir() if p.suffix in ('.cpp', '.h')}
+            write_json(generated / 'TITLE_SOURCE_MANIFEST.json', {
+                'format': 'triaevum_translated_title_source_v1', 'private_local_artifact': True,
+                'redistributable': False, 'files': sources})
+            self.checkpoint('compiling', 'Building the native game module…')
+            library = self.compile_title(work, generated)
+            self.checkpoint('verifying', 'Verifying the native module before activating setup…')
+            self.verify_title(library)
+            stage = work / 'installation'
+            stage.mkdir()
+            for source, name in ((work / 'canonical-code.bin', 'canonical-code.bin'), (image / 'code.bin', 'code.bin'), (inputs / 'exheader.bin', 'exheader.bin'),
+                                 (work / 'romfs.bin', 'romfs.bin'), (library, library.name)):
+                shutil.move(source, stage / name)
+            installation_id = uuid.uuid4().hex
+            final = root / 'installations' / installation_id
+            manifest = json.loads((image / 'process-manifest.json').read_text())
+            if selected_models:
+                manifest['player_models'] = selected_models
+            if available_models:
+                manifest['available_player_models'] = available_models
+            manifest['source'].update(code_bin_path=str(final / 'code.bin'),
+                exheader_path=str(final / 'exheader.bin'), romfs_image_path=str(final / 'romfs.bin'))
+            write_json(stage / 'process-manifest.json', manifest)
+            equipment_art = load_module('_retuned_equipment_art', PROJECT / 'tools/native/prepare_lower_equipment_art.py')
+            asset_receipt['lower_equipment'] = equipment_art.prepare_romfs(
+                stage / 'romfs.bin', stage / 'lower-equipment')
+            shutil.move(work / 'ui-notices', stage / 'ui-notices')
+            if self.hd_font_coverage is not None:
+                asset_receipt['hd_font_coverage'] = ui_assets.verify_font_coverage(self.hd_font_coverage)
+                shutil.copyfile(self.hd_font_coverage, stage / 'font_coverage.zip')
+            else:
+                open_font = load_module('_retuned_open_font', PROJECT / 'tools/native/prepare_open_font.py')
+                native_font = ui_assets.RomFs(stage / 'romfs.bin').read('message/eu/ltn16.qbf')
+                if self.bundled_dialogue_styles:
+                    font_manifest = open_font.pair_styles(native_font, PROJECT / 'resources/fonts', stage / 'font_coverage.zip')
+                else:
+                    font_manifest = open_font.pair(native_font, self.dialogue_font.read_bytes(),
+                        stage / 'font_coverage.zip', PROJECT / 'resources/fonts/LICENSE.txt')
+                asset_receipt['dialogue_font'] = {'name': font_manifest['name'], 'license': 'OFL-1.1',
+                    'source_sha256': digest(PROJECT / 'resources/fonts/ReTunedDialogue-Styles.json'
+                        if self.bundled_dialogue_styles else self.dialogue_font),
+                    'styles': ['regular','bold'] if self.bundled_dialogue_styles else ['custom'],
+                    'pack_sha256': digest(stage / 'font_coverage.zip')}
+            write_json(stage / 'ui-assets-receipt.json', asset_receipt)
+            write_json(stage / 'setup-receipt.json', {'format': 'retuned_local_setup_v1',
+                'input_region': input_region,
+                'preparation_identity': self.preparation_identity,
+                'runtime_revision': RUNTIME_REVISION, 'platform': platform.system(), 'architecture': platform.machine(),
+                'private_local_artifact': True, 'redistributable': False,
+                'files': {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob('*') if p.is_file()}})
+            pending_randomizer_active = None
+            if kit is not None:
+                sys.path.insert(0, str(PROJECT / 'tools/randomizer'))
+                from prepare_rom import build_title
+                from stage_runtime import stage_runtime
+                self.checkpoint('randomizer', 'Finishing Randomizer module…' if randomizer_proc is not None else 'Preparing Randomizer…')
+                target = self.randomizer_target
+                store = profile_root / 'randomizer/runtime-store'
+                if randomizer_proc is not None:
+                    while randomizer_proc.poll() is None:
+                        if self.cancel.wait(0.2):
+                            self._terminate_process(randomizer_proc)
+                            raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
+                    if randomizer_log is not None:
+                        randomizer_log.close()
+                        randomizer_log = None
+                    if self.log is not None and randomizer_log_path is not None and randomizer_log_path.is_file():
+                        self.log.write('\n--- Randomizer preparation ---\n')
+                        self.log.write(randomizer_log_path.read_text(encoding='utf-8', errors='replace'))
+                        self.log.flush()
+                    if randomizer_proc.returncode:
+                        if sys.platform == 'win32' and randomizer_build_root is not None:
+                            build_log = randomizer_build_root / 'build/build.log'
+                            if build_log.is_file() and self.log is not None:
+                                self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
+                                self.log.flush()
+                        raise SetupError('Randomizer preparation failed. See setup.log for details; your existing game data and saves were preserved.')
+                    result = json.loads(randomizer_result_path.read_text(encoding='utf-8'))
+                    if target.startswith(('windows-', 'linux-')):
+                        self.run([self.host, '--verify-title-plugin', result['module']])
+                    retained = stage_runtime(result['manifest'], result['module'], store)
+                else:
+                    if target.startswith('windows-'):
+                        target_options = {'cmake_args': self.cmake_args}
+                        build_directory = tempfile.TemporaryDirectory(prefix='retuned-')
+                    elif target.startswith('linux-'):
+                        target_options = {'cmake_args': self.cmake_args}
+                        build_directory = nullcontext(work / 'randomizer')
+                    else:
+                        headers = kit.parent / json.loads(kit.read_text())['json_include']
+                        target_options = {'json_headers': headers}
+                        build_directory = nullcontext(work / 'randomizer')
+                    # Windows tools can hit MAX_PATH when the build lives under the data directory.
+                    with build_directory as build_root:
+                        build_root = Path(build_root)
+                        try:
+                            result = build_title(rom, kit, self, target, build_root, target_options,
+                                                 input_cache=self.input_cache if rom is None else None,
+                                                 region=input_region)
+                        except (OSError, ValueError, subprocess.CalledProcessError):
+                            if sys.platform == 'win32':
+                                build_log = build_root / 'build/build.log'
+                                if build_log.is_file():
+                                    self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
+                            raise
+                        if target.startswith(('windows-', 'linux-')):
+                            self.run([self.host, '--verify-title-plugin', result['module']])
+                        retained = stage_runtime(result['manifest'], result['module'], store)
+                pending_randomizer_active = (store, Path(retained['manifest']).parent.name)
+        finally:
+            self.jobs = original_jobs
+            if randomizer_proc is not None and randomizer_proc.poll() is None:
+                self._terminate_process(randomizer_proc)
+            if randomizer_log is not None:
+                randomizer_log.close()
+            if randomizer_temp is not None:
+                randomizer_temp.cleanup()
         self.checkpoint('activating', 'Finishing setup…')
         target = activate(root, stage, installation_id,
             lambda target: launch_profile(self.profile_root or root, target, input_region=input_region), profile_root=self.profile_root)

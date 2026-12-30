@@ -76,7 +76,39 @@ def build_title(rom, kit, setup, target, work, target_options, *, input_cache=No
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('rom','engine','hud','ips','ui','output'):
-        parser.add_argument('--'+name, type=Path, required=True)
+    parser.add_argument('--build-title-json', type=Path)
+    parser.add_argument('--result-json', type=Path)
+    for name in ('rom', 'engine', 'hud', 'ips', 'ui', 'output'):
+        parser.add_argument('--' + name, type=Path)
     args = parser.parse_args()
-    prepare(args.rom, args.engine, args.hud, args.ips, args.ui, args.output)
+    if args.build_title_json is not None:
+        if args.result_json is None:
+            parser.error('--result-json is required with --build-title-json')
+        from types import SimpleNamespace
+        from preparation_cache import LocalCache
+        spec = json.loads(args.build_title_json.read_text(encoding='utf-8'))
+        import os
+        setup = SimpleNamespace(
+            engine=Path(spec['engine']),
+            ui_resources=Path(spec['ui_resources']),
+            cmake=spec['cmake'],
+            jobs=int(spec['jobs']),
+            environment=dict(os.environ),
+        )
+        input_cache = LocalCache(Path(spec['input_cache_dir'])) if spec.get('input_cache_dir') else None
+        result = build_title(
+            Path(spec['rom']) if spec.get('rom') else None,
+            Path(spec['kit']),
+            setup,
+            spec['target'],
+            Path(spec['work']),
+            spec.get('target_options') or {},
+            input_cache=input_cache,
+            region=spec.get('region'),
+        )
+        args.result_json.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+    else:
+        for name in ('rom', 'engine', 'hud', 'ips', 'ui', 'output'):
+            if getattr(args, name) is None:
+                parser.error(f'--{name} is required')
+        prepare(args.rom, args.engine, args.hud, args.ips, args.ui, args.output)

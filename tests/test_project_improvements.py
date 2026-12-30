@@ -33,7 +33,24 @@ class ProjectImprovementTests(unittest.TestCase):
         self.assertEqual(project_metadata.app_build(), 32)
         self.assertEqual(len(project_metadata.triaevum_revision()), 40)
         self.assertGreaterEqual(project_metadata.default_jobs(), 2)
-        self.assertLessEqual(project_metadata.default_jobs(), 8)
+        self.assertLessEqual(project_metadata.default_jobs(), 16)
+
+    def test_ram_aware_default_jobs_and_randomizer_overlap(self):
+        gib = 1024 ** 3
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=4 * gib), 2)
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=8 * gib), 6)
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=16 * gib), 14)
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=24 * gib), 15)
+        self.assertEqual(project_metadata.default_jobs(cores=32, memory_bytes=64 * gib), 16)
+        self.assertFalse(project_metadata.can_overlap_randomizer(cores=2, memory_bytes=16 * gib))
+        self.assertFalse(project_metadata.can_overlap_randomizer(cores=8, memory_bytes=4 * gib))
+        self.assertTrue(project_metadata.can_overlap_randomizer(cores=4, memory_bytes=8 * gib))
+        self.assertTrue(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=24 * gib))
+
+    def test_prepare_rom_accepts_build_title_json_mode(self):
+        source = (ROOT / 'tools/randomizer/prepare_rom.py').read_text()
+        self.assertIn('--build-title-json', source)
+        self.assertIn('--result-json', source)
 
     def test_reframed_overlay_patch_is_in_sync(self):
         self.assertEqual(check_overlay_sync.check_sync(), [])

@@ -405,8 +405,8 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
                     const auto stage=update.value("stage",std::string{});
                     previousDuration=update.value("previous_duration",-1LL);stageStartedAt=update.value("stage_started_at",0LL);
                     completedUnits=update.value("completed",-1LL);totalUnits=update.value("total",-1LL);
-                    const char* stages[]={"checking","extracting","normalizing","assets","patching","translating","compiling","verifying","activating"};
-                    for(int i=0;i<9;++i)if(stage==stages[i])preparationStep=i+1;
+                    const char* stages[]={"checking","extracting","normalizing","assets","patching","translating","compiling","verifying","randomizer","activating"};
+                    for(int i=0;i<10;++i)if(stage==stages[i])preparationStep=i+1;
                     if(stage=="generating")preparationStep=6;
                 }catch(...){}
             }
@@ -498,15 +498,15 @@ bool RetunedFirstRun(int argc,char** argv,Path& profile) {
             if(running){
                 const float subProgress=(totalUnits>0&&completedUnits>=0)
                     ?std::clamp(static_cast<float>(completedUnits)/static_cast<float>(totalUnits),0.f,1.f):0.f;
-                const float percent=std::clamp((static_cast<float>(preparationStep-1)+subProgress)/9.f,0.f,1.f);
+                const float percent=std::clamp((static_cast<float>(preparationStep-1)+subProgress)/10.f,0.f,1.f);
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram,ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
                 ImGui::ProgressBar(percent,{-1.f,ImGui::GetFrameHeight()});
                 ImGui::PopStyleColor();
                 const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-preparationStarted).count();
                 if(totalUnits>0&&completedUnits>=0)
-                    ImGui::Text("Step %d of 9 (%lld / %lld)  ·  Elapsed %lld min %lld sec",preparationStep,std::min(completedUnits,totalUnits),totalUnits,static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
+                    ImGui::Text("Step %d of 10 (%lld / %lld)  ·  Elapsed %lld min %lld sec",preparationStep,std::min(completedUnits,totalUnits),totalUnits,static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
                 else
-                    ImGui::Text("Step %d of 9  ·  Elapsed %lld min %lld sec",preparationStep,static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
+                    ImGui::Text("Step %d of 10  ·  Elapsed %lld min %lld sec",preparationStep,static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));
                 const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
                 const auto stageElapsed=stageStartedAt>0?std::max(0LL,now-stageStartedAt):0LL;
                 long long remaining=-1;
