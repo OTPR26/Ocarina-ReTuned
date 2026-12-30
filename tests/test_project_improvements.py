@@ -52,6 +52,82 @@ class ProjectImprovementTests(unittest.TestCase):
         self.assertIn('--build-title-json', source)
         self.assertIn('--result-json', source)
 
+    def test_parallel_title_source_generation_matches_sequential_bytes(self):
+        import hashlib
+        import generate_title_sources
+
+        # Locate pinned TriAevum checkout when available via env or workspace; otherwise validate CLI contract.
+        env_engine = os.environ.get('RETUNED_TEST_ENGINE')
+        triaevum = Path(env_engine) if env_engine else (ROOT / 'engine')
+        if not (triaevum / 'tools/oot3d/native_a32_runtime/whole_aot_cpp.py').is_file():
+            self.assertGreaterEqual(generate_title_sources.default_generation_jobs(), 1)
+            return
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # 4 tiny ARM functions (MOV R0, #imm; BX LR) across 4 shards
+            words = [
+                0xE3A00001, 0xE12FFF1E,
+                0xE3A00002, 0xE12FFF1E,
+                0xE3A00003, 0xE12FFF1E,
+                0xE3A00004, 0xE12FFF1E,
+            ]
+            code_bytes = b''.join(w.to_bytes(4, 'little') for w in words)
+            code_path = root / 'code.bin'
+            code_path.write_bytes(code_bytes)
+            code_sha = hashlib.sha256(code_bytes).hexdigest()
+            blocks = []
+            functions = []
+            selection_fns = []
+            for idx in range(4):
+                entry = 0x100000 + idx * 8
+                blocks.append({
+                    'id': idx,
+                    'pc': entry,
+                    'end_pc': entry + 8,
+                    'owner': entry,
+                    'successors': [],
+                })
+                functions.append({
+                    'entry': entry,
+                    'name': f'fn_{idx}',
+                    'closed_static_cfg': True,
+                    'blocks': [idx],
+                    'direct_calls': [],
+                    'resume_entries': [entry],
+                })
+                selection_fns.append({'entry': entry, 'name': f'fn_{idx}', 'reason': 'test'})
+            program_path = root / 'program.json'
+            program_path.write_text(json.dumps({
+                'format': 'oot3d_whole_aot_program_v1',
+                'base': 0x100000,
+                'code_sha256': code_sha,
+                'blocks': blocks,
+                'functions': functions,
+                'counts': {'unclaimed_blocks': 0, 'unresolved_static_edges': 0},
+            }))
+            selection_path = root / 'selection.json'
+            selection_path.write_text(json.dumps({
+                'format': 'oot3d_whole_aot_function_selection_v1',
+                'selection_mode': 'all_lowerable',
+                'functions': selection_fns,
+                'external_functions': [],
+            }))
+            out_seq = root / 'seq'
+            out_par = root / 'par'
+            generate_title_sources.generate_parallel(
+                triaevum, program_path, selection_path, code_path, out_seq,
+                shard_count=4, shard_strategy='stable', jobs=1,
+            )
+            generate_title_sources.generate_parallel(
+                triaevum, program_path, selection_path, code_path, out_par,
+                shard_count=4, shard_strategy='stable', jobs=2,
+            )
+            seq_files = sorted(p.name for p in out_seq.iterdir())
+            par_files = sorted(p.name for p in out_par.iterdir())
+            self.assertEqual(seq_files, par_files)
+            for name in seq_files:
+                self.assertEqual((out_seq / name).read_bytes(), (out_par / name).read_bytes(), name)
+
     def test_reframed_overlay_patch_is_in_sync(self):
         self.assertEqual(check_overlay_sync.check_sync(), [])
 

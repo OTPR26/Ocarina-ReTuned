@@ -761,7 +761,8 @@ class RomSetup:
                     '--selection', work / 'selection.json', '--code', image / 'code.bin', '--output', generated,
                     '--observed-sites', image / 'observed-sites.json',
                     '--shards', str(getattr(self, 'title_shards', 64)),
-                    '--shard-strategy', getattr(self, 'title_shard_strategy', 'stable')])
+                    '--shard-strategy', getattr(self, 'title_shard_strategy', 'stable'),
+                    '--jobs', str(self.jobs)])
                 source_cache.store(source_key, {p.name: p for p in generated.iterdir() if p.suffix in ('.cpp', '.h')})
             sources = {p.name: digest(p) for p in generated.iterdir() if p.suffix in ('.cpp', '.h')}
             write_json(generated / 'TITLE_SOURCE_MANIFEST.json', {

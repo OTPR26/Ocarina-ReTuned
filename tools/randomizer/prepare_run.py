@@ -248,10 +248,13 @@ def _prepare(config, seed_path, android_setup=None, toolkit_identity=None, *, en
             reason='randomizer native translation') for f in program['functions'] if f['entry'] not in excluded],
             external_functions=external, performance_exclusions=[], selection_conflicts=[], closure_groups=[]))
         del program
-        run([sys.executable, PROJECT/'tools/native/generate_title_sources.py', '--engine', engine,
+        gen_command = [sys.executable, PROJECT/'tools/native/generate_title_sources.py', '--engine', engine,
              '--program', work/'program.json', '--selection', work/'selection.json', '--code', image/'code.bin',
              '--output', generated, '--observed-sites', image/'observed-sites.json', '--shards', '64',
-             '--shard-strategy', 'stable'], 'Generating native module')
+             '--shard-strategy', 'stable']
+        if android_setup is None and config.get('jobs'):
+            gen_command.extend(['--jobs', str(config['jobs'])])
+        run(gen_command, 'Generating native module')
         if android_setup is not None:
             # Link the randomizer's VFP support before the standard SDK archive.
             shutil.copyfile(a32 / 'upstream/recomp/a32_vfp_binary64.cpp',
