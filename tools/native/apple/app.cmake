@@ -20,8 +20,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_SYSTEM_NAME STREQUAL "tvOS")
         MACOSX_BUNDLE TRUE OUTPUT_NAME OcarinaReTuned
         MACOSX_BUNDLE_GUI_IDENTIFIER io.github.otpr26.ocarinaretuned
         MACOSX_BUNDLE_BUNDLE_NAME "Ocarina ReTuned"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0.0"
-        MACOSX_BUNDLE_BUNDLE_VERSION "32"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "1.1.0"
+        MACOSX_BUNDLE_BUNDLE_VERSION "33"
         BUILD_RPATH "@executable_path/Frameworks"
         INSTALL_RPATH "@executable_path/Frameworks")
 endif()
