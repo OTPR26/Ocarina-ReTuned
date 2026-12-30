@@ -83,3 +83,40 @@ class ReleaseAssetAuditTests(unittest.TestCase):
             with zipfile.ZipFile(package, 'w') as archive:
                 archive.writestr('resources/own-font.qbf', b'original font artwork')
             self.assertEqual(release_assets.audit([package], contract)['status'], 'PASS')
+
+    def test_linux_package_requires_neutral_title_stub(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            contract = root / 'contract.json'
+            contract.write_text('{"resources":{}}')
+            package = root / 'Ocarina-ReTuned-Linux-x86_64.tar.gz'
+
+            def write_tar(files):
+                with tarfile.open(package, 'w:gz') as archive:
+                    for rel, content in files.items():
+                        entry = tarfile.TarInfo(rel)
+                        entry.size = len(content)
+                        archive.addfile(entry, io.BytesIO(content))
+
+            # Missing neutral stub must fail release audit.
+            write_tar({'Ocarina-ReTuned-Linux-x86_64/OcarinaReTuned': b'elf-host'})
+            missing = release_assets.audit([package], contract)
+            self.assertEqual(missing['status'], 'FAIL')
+            self.assertEqual(missing['findings'][0]['issue'],
+                             'missing required neutral title stub (triaevum_title_aot.so)')
+
+            # Small neutral stub alongside OcarinaReTuned must pass.
+            write_tar({
+                'Ocarina-ReTuned-Linux-x86_64/OcarinaReTuned': b'elf-host',
+                'Ocarina-ReTuned-Linux-x86_64/triaevum_title_aot.so': b'neutral-stub',
+            })
+            self.assertEqual(release_assets.audit([package], contract)['status'], 'PASS')
+
+            # Oversized generated title module must fail as private generated title content.
+            write_tar({
+                'Ocarina-ReTuned-Linux-x86_64/OcarinaReTuned': b'elf-host',
+                'Ocarina-ReTuned-Linux-x86_64/triaevum_title_aot.so': b'x' * (1024 * 1024 + 1),
+            })
+            oversized = release_assets.audit([package], contract)
+            self.assertEqual(oversized['status'], 'FAIL')
+            self.assertEqual(oversized['findings'][0]['issue'], 'private generated title content')
