@@ -13,12 +13,18 @@ DEFAULTS = {
 }
 
 
-def data_root():
+def DataRoot():
     if sys.platform == 'darwin':
         return Path.home() / 'Library/Application Support/Ocarina ReTuned'
     if sys.platform == 'win32':
         return Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData/Local')) / 'Ocarina ReTuned'
-    return Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'ocarina-retuned'
+    xdg = os.environ.get('XDG_DATA_HOME', '')
+    base = Path(xdg) if xdg else Path.home() / '.local/share'
+    return base / 'Ocarina ReTuned'
+
+
+def data_root():
+    return DataRoot()
 
 
 class Settings:
@@ -47,7 +53,7 @@ class Settings:
         if 'bindings' in changes:
             result['bindings'].update(changes.pop('bindings'))
         result.update(changes)
-        if result['language'] not in {'en', 'fr', 'es'}:
+        if result['language'] not in {'en', 'de', 'fr', 'es', 'it'}:
             raise ValueError('Unsupported game language.')
         self.root.mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(prefix='.settings-', dir=self.root)

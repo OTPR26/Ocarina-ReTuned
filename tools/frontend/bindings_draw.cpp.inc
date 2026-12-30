@@ -1,8 +1,8 @@
   void DrawBindings() {
     const float f=ImGui::GetFontSize();
-    if(RetunedFrontend::MobileSettingsPlatform())mBindingDevice=BindingDevice::Controller;
+    if(RetunedFrontend::GamepadOnlyPlatform())mBindingDevice=BindingDevice::Controller;
     for(const auto& [label,device]:std::array{std::pair{"Controller",BindingDevice::Controller},std::pair{"Keyboard",BindingDevice::Keyboard},std::pair{"Mouse",BindingDevice::Mouse}}) {
-      if(RetunedFrontend::MobileSettingsPlatform() && device!=BindingDevice::Controller)continue;
+      if(RetunedFrontend::GamepadOnlyPlatform() && device!=BindingDevice::Controller)continue;
       if(device!=BindingDevice::Controller)ImGui::SameLine();
       const bool selected=mBindingDevice==device;
       if(selected)ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_Header));
@@ -10,7 +10,7 @@
       if(selected)ImGui::PopStyleColor();
     }
     ImGui::Spacing();ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x,f*36));
-    if(!RetunedFrontend::TelevisionPlatform())ImGui::InputTextWithHint("##ActionFilter","Find a control",mActionFilter.data(),mActionFilter.size());
+    if(!RetunedFrontend::TelevisionPlatform() && !RetunedFrontend::SwitchPlatform())ImGui::InputTextWithHint("##ActionFilter","Find a control",mActionFilter.data(),mActionFilter.size());
     ImGui::PushID(static_cast<int>(mBindingDevice));
     bool any=false;
     for(const auto groupIndex:{1,2,3,0,4}) {

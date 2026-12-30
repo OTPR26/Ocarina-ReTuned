@@ -51,6 +51,128 @@ def apply(engine):
  edit(renderer/'oot3d_n64_ui_renderer.h','    NativeTopScreen400x240,','    NativeTopScreen400x240,\n    FullWindow400x240,')
  edit(renderer/'oot3d_n64_ui_renderer.cpp','canvasMode == N64UiCanvasMode::NativeTopScreen400x240','(canvasMode == N64UiCanvasMode::NativeTopScreen400x240 || canvasMode == N64UiCanvasMode::FullWindow400x240)')
  edit(renderer/'oot3d_n64_ui_renderer.cpp','    const auto viewport = Oot3d::Renderer::FitUiPresentationViewport(\n        width, height, canvasWidth, kCanvasHeight);','    const auto viewport = canvasMode == N64UiCanvasMode::FullWindow400x240\n        ? Oot3d::Renderer::FitUiPresentationViewport(width,height,float(width),float(height))\n        : Oot3d::Renderer::FitUiPresentationViewport(width, height, canvasWidth, kCanvasHeight);')
+ edit(renderer/'oot3d_n64_ui_renderer.cpp','''    bool success = true;
+    for (const UiPrimitive* primitive : ordered) {
+        if (!DrawsPrimitive(*primitive)) {
+            continue;
+        }
+        const bool textured = !primitive->texture.semantic_name.empty();
+        std::uint32_t textureId = 0U;
+        if (textured) {
+            const ResidentTexture* texture = ResolveTexture(
+                BuildUiPrimitiveTextureKey(*primitive), error);
+            if (texture == nullptr) {
+                success = false;
+                continue;
+            }
+            textureId = texture->renderer_id;
+        }
+        auto vertices =
+            BuildQuad(*primitive, canvasWidth, kCanvasHeight, invertY);
+        // A texture alpha scale rides on the vertex alpha through a
+        // saturating combiner: clamp(scale x texel x color alpha).
+        if (textured && primitive->texture_alpha_scale != 1.0F) {
+            for (auto& vertex : vertices) vertex.Alpha *= primitive->texture_alpha_scale;
+        }
+        const bool scaled = textured && primitive->texture_alpha_scale > 1.0F;
+        if (!(scaled ? rendering_api_.DrawUiTrianglesSaturated(vertices, textureId, error)
+                     : rendering_api_.DrawUiTriangles(vertices, textureId, error))) {
+            return false;
+        }
+        ++stats_.primitives_drawn;
+        ++stats_.draw_calls;
+        stats_.triangles += 2U;
+        if (textured) {
+            ++stats_.textured_draws;
+        } else {
+            ++stats_.solid_draws;
+        }
+    }''','''    bool success = true;
+    const bool batchDraws = canvasMode == N64UiCanvasMode::FullWindow400x240;
+    std::vector<Oot3d::Renderer::UiOverlayVertex> batchVertices;
+    bool batchActive = false;
+    bool batchTextured = false;
+    bool batchScaled = false;
+    std::uint32_t batchTextureId = 0U;
+    auto flushBatch = [&]() -> bool {
+        if (!batchActive || batchVertices.empty()) {
+            batchActive = false;
+            batchVertices.clear();
+            return true;
+        }
+        if (!(batchScaled ? rendering_api_.DrawUiTrianglesSaturated(batchVertices, batchTextureId, error)
+                          : rendering_api_.DrawUiTriangles(batchVertices, batchTextureId, error))) {
+            return false;
+        }
+        ++stats_.draw_calls;
+        stats_.triangles += batchVertices.size() / 3U;
+        if (batchTextured) {
+            ++stats_.textured_draws;
+        } else {
+            ++stats_.solid_draws;
+        }
+        batchActive = false;
+        batchVertices.clear();
+        return true;
+    };
+    for (const UiPrimitive* primitive : ordered) {
+        if (!DrawsPrimitive(*primitive)) {
+            continue;
+        }
+        const bool textured = !primitive->texture.semantic_name.empty();
+        std::uint32_t textureId = 0U;
+        if (textured) {
+            const ResidentTexture* texture = ResolveTexture(
+                BuildUiPrimitiveTextureKey(*primitive), error);
+            if (texture == nullptr) {
+                success = false;
+                continue;
+            }
+            textureId = texture->renderer_id;
+        }
+        auto vertices =
+            BuildQuad(*primitive, canvasWidth, kCanvasHeight, invertY);
+        // A texture alpha scale rides on the vertex alpha through a
+        // saturating combiner: clamp(scale x texel x color alpha).
+        if (textured && primitive->texture_alpha_scale != 1.0F) {
+            for (auto& vertex : vertices) vertex.Alpha *= primitive->texture_alpha_scale;
+        }
+        const bool scaled = textured && primitive->texture_alpha_scale > 1.0F;
+        if (batchDraws) {
+            if (batchActive && (batchTextured != textured || batchScaled != scaled || batchTextureId != textureId)) {
+                if (!flushBatch()) return false;
+            }
+            if (!batchActive) {
+                batchActive = true;
+                batchTextured = textured;
+                batchScaled = scaled;
+                batchTextureId = textureId;
+            }
+            batchVertices.insert(batchVertices.end(), vertices.begin(), vertices.end());
+            ++stats_.primitives_drawn;
+            continue;
+        }
+        if (!(scaled ? rendering_api_.DrawUiTrianglesSaturated(vertices, textureId, error)
+                     : rendering_api_.DrawUiTriangles(vertices, textureId, error))) {
+            return false;
+        }
+        ++stats_.primitives_drawn;
+        ++stats_.draw_calls;
+        stats_.triangles += 2U;
+        if (textured) {
+            ++stats_.textured_draws;
+        } else {
+            ++stats_.solid_draws;
+        }
+    }
+    if (batchDraws && !flushBatch()) {
+        return false;
+    }''')
+ vulkan=root/'runtime/three_ds_recomp/src/fast/backends/gfx_vulkan.cpp'
+ if vulkan.exists():
+  vtext=vulkan.read_text()
+  vnew=vtext.replace('(frame.VertexBytesUsed + 15) & ~VkDeviceSize(15)','(frame.VertexBytesUsed + 255) & ~VkDeviceSize(255)')
+  if vnew!=vtext:vulkan.write_text(vnew)
  provider=runtime/'oot3d_native_ui_texture_provider.cpp'
  edit(provider,'    const bool generatedText = identity.semantic_name == "oot3d/native/generated_text";',
       '    const bool touchHud = identity.semantic_name == "oot3d/native/retuned_touch_hud";\n    const bool generatedText = identity.semantic_name == "oot3d/native/generated_text";')

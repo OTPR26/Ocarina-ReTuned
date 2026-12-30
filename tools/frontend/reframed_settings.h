@@ -87,14 +87,7 @@ class Settings {
         std::lock_guard lock(mMutex);
         auto changed=mValues;changed.at(index)=value;
         if(!Valid(changed))return;
-        nlohmann::json saved{{"schema",1}};
-        for(size_t i=0;i<Keys.size();++i)saved[Keys[i]]=changed[i];
-        saved["manual_jump"]=mManualJump;
-        saved["hud_preset"]=mHudPreset;
-        SaveGroupSizes(saved,mGroupSizes);
-        if(!Ship::Context::GetRawInstance()->GetConfig()->SetBlock("Reframed",saved)) {
-            mError="Could not save settings. Your previous selection remains active.";return;
-        }
+        if(!PersistLocked(changed,mManualJump,mHudPreset,mGroupSizes))return;
         mValues=changed;mConfigured=true;mError.clear();
     }
     bool HasManualJump()const {
@@ -105,12 +98,7 @@ class Settings {
     void SetManualJump(int value) {
         std::lock_guard lock(mMutex);
         if(value<0 || value>2)return;
-        nlohmann::json saved{{"schema",1},{"manual_jump",value},{"hud_preset",mHudPreset}};
-        for(size_t i=0;i<Keys.size();++i)saved[Keys[i]]=mValues[i];
-        SaveGroupSizes(saved,mGroupSizes);
-        if(!Ship::Context::GetRawInstance()->GetConfig()->SetBlock("Reframed",saved)) {
-            mError="Could not save settings. Your previous selection remains active.";return;
-        }
+        if(!PersistLocked(mValues,value,mHudPreset,mGroupSizes))return;
         mManualJump=value;mError.clear();
     }
     bool HasHudPreset()const {
@@ -121,13 +109,15 @@ class Settings {
     void SetHudPreset(int value) {
         std::lock_guard lock(mMutex);
         if(value<0 || value>1 || value==mHudPreset || !HasHudPreset())return;
-        const int jump=value==1?2:mManualJump;
-        nlohmann::json saved{{"schema",1},{"hud_preset",value},{"manual_jump",jump}};
-        for(size_t i=0;i<Keys.size();++i)saved[Keys[i]]=mValues[i];
-        SaveGroupSizes(saved,mGroupSizes);
-        if(!Ship::Context::GetRawInstance()->GetConfig()->SetBlock("Reframed",saved)) {
-            mError="Could not save settings. Your previous selection remains active.";return;
+        int jump=mManualJump;
+        if(value==1) {
+            mManualJumpBeforeRemake=mManualJump;
+            jump=2;
+        } else if(mManualJumpBeforeRemake>=0) {
+            jump=mManualJumpBeforeRemake;
+            mManualJumpBeforeRemake=-1;
         }
+        if(!PersistLocked(mValues,jump,value,mGroupSizes))return;
         mHudPreset=value;mManualJump=jump;mError.clear();
     }
     bool HasGroupSizes()const {
@@ -139,12 +129,7 @@ class Settings {
         std::lock_guard lock(mMutex);
         if(group>=mGroupSizes.size() || !ValidGroupSize(group,value) || !HasGroupSizes())return;
         auto changed=mGroupSizes;changed[group]=value;
-        nlohmann::json saved{{"schema",1},{"hud_preset",mHudPreset},{"manual_jump",mManualJump}};
-        for(size_t i=0;i<Keys.size();++i)saved[Keys[i]]=mValues[i];
-        SaveGroupSizes(saved,changed);
-        if(!Ship::Context::GetRawInstance()->GetConfig()->SetBlock("Reframed",saved)) {
-            mError="Could not save settings. Your previous selection remains active.";return;
-        }
+        if(!PersistLocked(mValues,mManualJump,mHudPreset,changed))return;
         mGroupSizes=changed;mError.clear();
     }
     void Apply(Oot3dNativeGame::NativeA32Process& process) {
@@ -229,14 +214,28 @@ class Settings {
                     invoke("NativeHud_SetGroupScale",args);mGroupSizesApplied[i]=value;
                 }
             }
+            // NativeTouchHud::PlaceItems zeroes the guest HUD item quads after copying
+            // them to the touch overlay, so NativeHud_SetScalePercent (which calls
+            // NativeHud_RebuildPositions) must run every frame while touchHud is active
+            // and once when turning it off to restore native HUD geometry.
             if(touchHud||mTouchHudApplied){
                 constexpr std::array<uint32_t,4> sizes{0,75,100,125};
                 uint32_t value=sizes[mValues[3]];invoke("NativeHud_SetScalePercent",{&value,1});
             }
             mTouchHudApplied=touchHud;
-        }catch(const std::exception& e){mError=e.what();mReady=false;}
+            mError.clear();
+        }catch(const std::exception& e){mError=e.what();}
     }
   private:
+    bool PersistLocked(const std::array<int,9>& values,int manualJump,int hudPreset,const std::array<int,2>& groupSizes) {
+        nlohmann::json saved{{"schema",1},{"manual_jump",manualJump},{"hud_preset",hudPreset}};
+        for(size_t i=0;i<Keys.size();++i)saved[Keys[i]]=values[i];
+        SaveGroupSizes(saved,groupSizes);
+        if(!Ship::Context::GetRawInstance()->GetConfig()->SetBlock("Reframed",saved)) {
+            mError="Could not save settings. Your previous selection remains active.";return false;
+        }
+        return true;
+    }
     static bool ValidGroupSize(size_t group,int value){return group<2&&value>=50&&value<=125&&value%25==0;}
     static void SaveGroupSizes(nlohmann::json& saved,const std::array<int,2>& values) {
         saved["dpad_size"]=values[0];saved["action_button_size"]=values[1];
@@ -246,7 +245,7 @@ class Settings {
     mutable std::recursive_mutex mMutex;
     nlohmann::json mBridge;
     std::array<int,9> mValues{0,0,0,2,2,0,0,0,0},mPrevious{};
-    int mManualJump=0,mManualJumpApplied=-1;
+    int mManualJump=0,mManualJumpApplied=-1,mManualJumpBeforeRemake=-1;
     int mHudPreset=0,mHudPresetApplied=-1;
     bool mReady=false,mConfigured=false,mApplied=false,mTouchHudApplied=false;
     std::string mError;
@@ -262,14 +261,22 @@ class Panel final:public Fast::Oot3d::GraphicsSettingsPanelTab {
         ImGui::BeginDisabled(!settings.Ready());
         auto combo=[&](size_t index,const char* label,const char* choices,const char* help){
             int value=settings.Value(index);
-            if(index==2){bool enabled=value==0;if(Toggle("Motion aiming",&enabled))settings.Set(index,enabled?0:1);ImGui::Spacing();return;}
+            if(index==2){
+                bool enabled=value==0;
+                if(Toggle("Motion aiming",&enabled))settings.Set(index,enabled?0:1);
+                ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped("%s",help);
+                ImGui::PopStyleColor();
+                ImGui::Spacing();
+                return;
+            }
             ImGui::TextUnformatted(label);ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x,ImGui::GetFontSize()*24));
             ImGui::PushID(static_cast<int>(index));
             if(ImGui::Combo("##value",&value,choices))settings.Set(index,value);
             ImGui::PopID();ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));ImGui::TextWrapped("%s",help);ImGui::PopStyleColor();ImGui::Spacing();
         };
         if(mPage=="Camera") {
-            combo(4,"Camera distance","75%\0 87.5%\0 100%\0 112.5%\0 125%\0 137.5%\0 150%\0","Exploration camera; walls still limit distance.");
+            combo(4,"Camera distance","75%\087.5%\0100%\0112.5%\0125%\0137.5%\0150%\0","Exploration camera; walls still limit distance.");
         }else if(mPage=="Reframed controls") {
             combo(0,"Targeting mode","Hold\0Switch\0","Choose how targeting stays active.");
             combo(1,"First-person camera","Normal\0Inverted\0","Vertical controls for looking and aiming.");
@@ -283,20 +290,24 @@ class Panel final:public Fast::Oot3d::GraphicsSettingsPanelTab {
             if(ImGui::Combo("##hud_preset",&preset,"ReFramed\0Remake\0"))settings.SetHudPreset(preset);
             ImGui::EndDisabled();
             if(settings.HasHudPreset())
-                ImGui::TextWrapped("Remake: Ocarina left, Navi right, Item I up, and Item II down. Sword uses Y (west); the Y item uses B (south). Selecting it sets manual jump to X and moves the X item to ZR. Manual jump can still be changed under Quality of life.");
+                ImGui::TextWrapped("Remake: Ocarina left, Navi right, Item I up, and Item II down. Sword uses Y (west); the Y item uses B (south). Selecting it sets manual jump to X and moves the X item to ZR; switching back restores your previous manual jump setting.");
             else ImGui::TextWrapped("Update game preparation to enable HUD presets.");
             ImGui::Spacing();
-            combo(3,"HUD size","Hidden\0 75%\0 100%\0 125%\0","Changes gameplay HUD size independently of this menu.");
-            ImGui::BeginDisabled(!settings.HasGroupSizes());
+            combo(3,"HUD size","Hidden\075%\0100%\0125%\0","Changes gameplay HUD size independently of this menu.");
+            const bool touchHudOwnsScale=TouchHudActive.load();
+            ImGui::BeginDisabled(!settings.HasGroupSizes() || touchHudOwnsScale);
             for(size_t group=0;group<2;++group) {
                 int selected=(settings.GroupSize(group)-50)/25;
                 ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x,ImGui::GetFontSize()*16));
                 if(ImGui::Combo(group==0?"D-pad size":"Action-button size",&selected,
-                    "50%\0 75%\0 100% (default)\0 125%\0"))
+                    "50%\075%\0100% (default)\0125%\0"))
                     settings.SetGroupSize(group,50+selected*25);
             }
             ImGui::EndDisabled();
-            ImGui::TextWrapped("Adjusts each group on top of HUD size. Action buttons include ZR. Touch-control sizes are separate.");
+            if(touchHudOwnsScale)
+                ImGui::TextWrapped("Managed by Touch controls while Item icons on touch controls is active. Resize buttons under Settings > Touch.");
+            else
+                ImGui::TextWrapped("Adjusts each group on top of HUD size. Action buttons include ZR. Touch-control sizes are separate.");
             if(!settings.HasGroupSizes())ImGui::TextWrapped("Update game preparation to enable individual HUD sizes.");
         }else if(mPage=="Quality of life") {
             combo(6,"Movement speed","Normal\0+10%\0+20%\0","Walking and running; other actions stay normal.");

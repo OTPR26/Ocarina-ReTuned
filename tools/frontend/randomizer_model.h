@@ -17,6 +17,7 @@ struct RandomizerMenuState {
     std::function<void()> StartNormal;
     std::function<void(unsigned, const std::string&)> Create;
     std::function<void(unsigned)> Start;
+    std::function<void(unsigned)> Delete;
     // Document adapters supply bytes, never a URI that the runtime must reopen.
     std::function<void(unsigned, const std::string&)> Import;
     std::function<std::string(unsigned)> Export;
@@ -42,6 +43,10 @@ struct RandomizerMenuState {
     bool CanStart(unsigned slot, bool startup) const {
         return Available() && startup && !Busy && !TransferBusy && slot < Slots.size() &&
                Slots[slot].Status == RandomizerSlotStatus::Ready;
+    }
+    bool CanDelete(unsigned slot, bool startup) const {
+        return Available() && Delete && startup && !Busy && !TransferBusy && slot < Slots.size() &&
+               Slots[slot].Status != RandomizerSlotStatus::Empty;
     }
 };
 inline RandomizerMenuState RandomizerMenu;

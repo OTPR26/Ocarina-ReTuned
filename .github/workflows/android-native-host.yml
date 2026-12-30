@@ -30,8 +30,8 @@ jobs:
         id: native_cache
         with:
           path: .compiler-cache-android
-          key: native-android-arm64-v1-${{ github.sha }}
-          restore-keys: native-android-arm64-v1-
+          key: native-android-arm64-v2-${{ hashFiles('tools/native/**', 'tools/frontend/**', 'tools/reframed/**', 'tools/randomizer/**') }}
+          restore-keys: native-android-arm64-v2-
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -73,7 +73,7 @@ jobs:
           ./control-persistence-test
           c++ -std=c++20 tests/startup_layout.cpp -o startup-layout-test
           ./startup-layout-test
-          PYTHONPATH=src python -m unittest discover -s tests -p 'test_*.py'
+          RETUNED_RUNTIME_ROOT="$GITHUB_WORKSPACE/engine" PYTHONPATH=src python -m unittest discover -s tests -p 'test_*.py'
       - name: Configure neutral native host
         run: |
           cmake -S engine/ports/android/runtime -B build/host -G Ninja \
@@ -108,4 +108,4 @@ jobs:
         if: always() && steps.native_cache.outputs.cache-hit != 'true'
         with:
           path: .compiler-cache-android
-          key: native-android-arm64-v1-${{ github.sha }}
+          key: ${{ steps.native_cache.outputs.cache-primary-key }}

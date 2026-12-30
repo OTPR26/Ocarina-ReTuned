@@ -57,7 +57,16 @@ constexpr uint32_t kRetunedSwitchRenderScale = 1U;
     path = Path(engine) / 'runtime/three_ds_recomp/src/ship/config/ConfigPersistence.cpp'
     text = path.read_text()
     if 'Switch SD rename cannot replace an existing file' not in text:
-        marker = '#else\n    std::error_code replaceError;'
+        fsync_marker = (
+            '#else\n'
+            '    if (const int fd = ::open(temporary.c_str(), O_RDONLY); fd >= 0) {\n'
+            '        (void)::fsync(fd);\n'
+            '        ::close(fd);\n'
+            '    }\n'
+            '    std::error_code replaceError;'
+        )
+        plain_marker = '#else\n    std::error_code replaceError;'
+        marker = fsync_marker if fsync_marker in text else plain_marker
         replacement = '''#elif defined(__SWITCH__)
     // Switch SD rename cannot replace an existing file. Keep a recoverable
     // previous generation until the new generation has been installed.
@@ -83,11 +92,10 @@ constexpr uint32_t kRetunedSwitchRenderScale = 1U;
         return {false, "unable to install config: " + failure};
     }
     std::filesystem::remove(previous, error);
-#else
-    std::error_code replaceError;'''
+''' + marker
         if marker not in text:
             raise RuntimeError('config persistence patch anchor missing')
-        path.write_text(text.replace(marker, replacement,1))
+        path.write_text(text.replace(marker, replacement, 1))
 
 
 def apply_exclude_scissor(engine):

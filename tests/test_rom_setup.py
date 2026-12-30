@@ -25,7 +25,9 @@ class RomSetupTransactions(unittest.TestCase):
                 with self.subTest(abi=abi):
                     manifest.write_text(json.dumps({'abi': f'{abi}-llvm-mingw-ucrt-20261006'}))
                     self.assertEqual(setup.desktop_randomizer_target(self.root), expected)
-            self.assertIsNone(setup.desktop_randomizer_target(None))
+            for machine, expected in [('AMD64', 'windows-x64'), ('ARM64', 'windows-arm64'), ('sparc', None)]:
+                with self.subTest(machine=machine), patch.object(setup.platform, 'machine', return_value=machine):
+                    self.assertEqual(setup.desktop_randomizer_target(None), expected)
         with patch.object(setup.sys, 'platform', 'linux'):
             for machine, expected in [('aarch64', 'linux-arm64'), ('x86_64', 'linux-x64')]:
                 with self.subTest(machine=machine), patch.object(setup.platform, 'machine', return_value=machine):
@@ -184,7 +186,7 @@ class RomSetupTransactions(unittest.TestCase):
         for platform, timing in (
             ('win32', 'native30_interpolated'),
             ('linux', 'native30_interpolated'),
-            ('darwin', 'native30_no_interpolation'),
+            ('darwin', 'native30_interpolated'),
             ('android', 'native30_no_interpolation'),
         ):
             with self.subTest(platform=platform), patch.object(setup.sys, 'platform', platform):

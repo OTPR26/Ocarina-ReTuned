@@ -19,6 +19,19 @@
             if(!selected.empty()){settings.LoadDirectory=selected;settings.LoadCustomTextures=true;changed=true;}
         }
         if(folders.Choose && ImGui::Button("Choose texture folder"))folders.Choose();
+        if(folders.Choose && !settings.LoadDirectory.empty()) {
+            ImGui::SameLine();
+            if(ImGui::Button("Clear folder")) {
+                settings.LoadDirectory.clear();
+                settings.LoadCustomTextures=false;
+                changed=true;
+            }
+        }
+        if(!settings.LoadDirectory.empty() && !RetunedFrontend::TelevisionPlatform()) {
+            const auto leaf=std::filesystem::u8path(settings.LoadDirectory).filename().u8string();
+            const std::string display(leaf.begin(),leaf.end());
+            ImGui::TextDisabled("Selected folder: %s",display.empty()?settings.LoadDirectory.c_str():display.c_str());
+        }
         if(folders.Status){const auto message=folders.Status();if(!message.empty())ImGui::TextWrapped("%s",message.c_str());}
         if(RetunedFrontend::TelevisionPlatform())
             ImGui::TextWrapped("Uses the texture pack bundled with this installation, including subfolders. To replace the pack on Apple TV, include it when preparing and signing the app.");

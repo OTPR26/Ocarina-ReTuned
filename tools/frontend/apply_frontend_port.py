@@ -182,6 +182,22 @@ def apply(engine):
     bootstrap=engine/'tools/oot3d/native_game_runtime/oot3d_native_game_bootstrap.cpp'
     edit(bootstrap,'launch.Host.ApplicationName = "TriAevum \\xE2\\x80\\x94 Echoes of Time";',
          'launch.Host.ApplicationName = "Ocarina ReTuned";')
+    edit(bootstrap,
+         '    if (std::filesystem::is_regular_file(runtimeConfigPath)) {\n'
+         '        const auto runtimeConfig = ReadJson(runtimeConfigPath);',
+         '    if (std::filesystem::is_regular_file(runtimeConfigPath)) {\n'
+         '        nlohmann::json runtimeConfig = nlohmann::json::object();\n'
+         '        try { runtimeConfig = ReadJson(runtimeConfigPath); } catch (const std::exception&) {}')
+    persistence=engine/'runtime/three_ds_recomp/src/ship/config/ConfigPersistence.cpp'
+    edit(persistence,
+         '#ifdef _WIN32\n#include <Windows.h>\n#endif',
+         '#ifdef _WIN32\n#include <Windows.h>\n#elif !defined(__SWITCH__)\n#include <fcntl.h>\n#include <unistd.h>\n#endif')
+    edit(persistence,
+         '    if (target.empty()) {\n        return {false, "empty config path"};\n    }',
+         '    if (target.empty() || contents.empty()) {\n        return {false, "empty config path or contents"};\n    }')
+    edit(persistence,
+         '#else\n    std::error_code replaceError;\n    std::filesystem::rename(\n        temporary, target, replaceError);',
+         '#else\n    if (const int fd = ::open(temporary.c_str(), O_RDONLY); fd >= 0) {\n        (void)::fsync(fd);\n        ::close(fd);\n    }\n    std::error_code replaceError;\n    std::filesystem::rename(\n        temporary, target, replaceError);')
     timing_patch = '''#if defined(__ANDROID__) || defined(__APPLE__)
     // Existing prepared games request native 30 Hz without interpolation.
     // Allow the Graphics frame-rate setting to control visual interpolation.

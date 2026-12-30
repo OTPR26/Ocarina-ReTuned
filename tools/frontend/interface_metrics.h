@@ -34,6 +34,16 @@ inline constexpr bool MobileSettingsPlatform() {
  return false;
 #endif
 }
+inline constexpr bool SwitchPlatform() {
+#if defined(__SWITCH__)
+ return true;
+#else
+ return false;
+#endif
+}
+inline constexpr bool GamepadOnlyPlatform() {
+ return MobileSettingsPlatform() || TelevisionPlatform() || SwitchPlatform();
+}
 inline float MenuScale(float height) {
 #ifdef __ANDROID__
  const float displayHeight=AndroidDisplayHeight.load();

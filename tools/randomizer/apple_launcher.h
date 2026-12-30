@@ -3,6 +3,12 @@
 #include "android_session.h"
 #include "launch_arguments.h"
 #include "retuned_frontend_state.h"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IOS && !TARGET_OS_TV
+#include "apple_documents.h"
+#endif
+#endif
 #include <cstdlib>
 #include <fstream>
 #include <memory>
@@ -11,11 +17,14 @@
 namespace RetunedRandomizer {
 inline AndroidSessionQueue AppleSessions;
 inline std::unique_ptr<NativeLauncher> AppleHost;
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
+inline std::unique_ptr<AppleDocuments> AppleRunDocuments;
+#endif
 
 inline void TickAppleLauncher() {
     if (!AppleHost) {
         const char* data = std::getenv("RETUNED_DATA_DIRECTORY");
-        if (!data || !RetunedFrontend::StartupVisible || std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT")) return;
+        if (!data) return;
         const auto root = std::filesystem::path(data);
         nlohmann::json profile;
         std::ifstream(root / "native-launch.json") >> profile;
@@ -44,8 +53,36 @@ inline void TickAppleLauncher() {
                     !std::filesystem::exists(request.run.profile / "native/save00.bin"));
             }, development, std::vector<std::filesystem::path>{}, std::filesystem::path{},
             RunLauncher::Prepare{}, true);
-        RetunedFrontend::RandomizerMenu.SelectedAtStartup = !combined;
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
+        AppleRunDocuments = std::make_unique<AppleDocuments>(
+            RetunedFrontend::RandomizerMenu, [] { return RetunedFrontend::StartupVisible; });
+#endif
+        auto& menu = RetunedFrontend::RandomizerMenu;
+        if (combined) {
+            menu.StartNormal = [arguments] {
+                if (!AppleSessions.Queue(arguments, -1, false))
+                    RetunedFrontend::RandomizerMenu.Status = "Could not open the normal game.";
+            };
+        }
+        if (const char* active = std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT")) {
+            try {
+                const int slot = std::stoi(active);
+                if (slot >= 0 && slot < 3) {
+                    menu.ActiveSlot = slot;
+                    menu.ActiveSeed = RunCatalog(runs).Read(static_cast<unsigned>(slot)).seed;
+                    menu.SelectedAtStartup = true;
+                }
+            } catch (const std::exception&) {}
+            RetunedFrontend::StartupVisible = false;
+        } else if (std::getenv("RETUNED_RANDOMIZER_START_NORMAL")) {
+            RetunedFrontend::StartupVisible = false;
+        } else if (!combined) {
+            menu.SelectedAtStartup = true;
+        }
     }
     AppleHost->Poll();
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
+    if (AppleRunDocuments) AppleRunDocuments->Poll();
+#endif
 }
 }

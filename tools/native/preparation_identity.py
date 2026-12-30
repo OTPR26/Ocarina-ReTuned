@@ -15,6 +15,42 @@ def stream_hash(stream):
     return value.hexdigest()
 
 
+ANDROID_EXCLUDED_PREFIXES = (
+    'project/tools/frontend/',
+    'project/resources/fonts/interface/',
+    'project/tools/native/apple/',
+    'project/tools/native/switch/',
+    'project/tools/native/setup/',
+    'project/tools/native/windows-cross-ports/',
+    'project/tools/native/windows-triplets/',
+)
+ANDROID_EXCLUDED_FILES = frozenset({
+    'project/tools/native/package_macos.py',
+    'project/tools/native/prepare_android_app.py',
+    'project/tools/native/prepare_apple_app.py',
+    'project/tools/native/build_windows_cross.py',
+    'project/tools/native/portable_data.py',
+    'project/tools/native/manage_player_models.py',
+    'project/tools/native/prepare_icons.py',
+    'project/tools/native/prepare_android_icon.swift',
+})
+DESKTOP_EXCLUDED_NATIVE_DIRS = frozenset({
+    'android', 'apple', 'switch', 'setup', 'windows-cross-ports', 'windows-triplets',
+})
+DESKTOP_EXCLUDED_NATIVE_FILES = frozenset({
+    'package_macos.py', 'prepare_android_app.py', 'prepare_apple_app.py',
+    'build_windows_cross.py', 'prepare_icons.py', 'prepare_android_icon.swift',
+})
+
+
+def _android_irrelevant(name):
+    return (
+        name.startswith(ANDROID_EXCLUDED_PREFIXES)
+        or name in ANDROID_EXCLUDED_FILES
+        or (name.startswith('project/') and name.endswith('.java'))
+    )
+
+
 def archive_identity(archive, native_tools):
     files = {}
     seen = set()
@@ -27,7 +63,7 @@ def archive_identity(archive, native_tools):
             if path.is_absolute() or '..' in path.parts or name in seen:
                 raise ValueError('Invalid preparation archive path')
             seen.add(name)
-            if name.startswith(("project/tools/frontend/", "project/resources/fonts/interface/")) or (name.startswith("project/") and name.endswith(".java")):
+            if _android_irrelevant(name):
                 continue
             with bundle.open(entry) as stream:
                 files[name] = stream_hash(stream)
@@ -84,7 +120,14 @@ def stamp_desktop(kit):
         if name in metadata:
             collect(base / metadata[name])
     project = (base / metadata['script']).resolve().parents[2]
-    collect(project / 'tools/native')
+    native_root = (project / 'tools/native').resolve()
+    for child in sorted(native_root.rglob('*')):
+        if not child.is_file() or '__pycache__' in child.parts:
+            continue
+        rel = child.relative_to(native_root)
+        if rel.parts[0] in DESKTOP_EXCLUDED_NATIVE_DIRS or rel.as_posix() in DESKTOP_EXCLUDED_NATIVE_FILES:
+            continue
+        collect(child)
     collect(project / 'tools/reframed')
     if (base / 'randomizer').is_dir():
         collect(base / 'randomizer')

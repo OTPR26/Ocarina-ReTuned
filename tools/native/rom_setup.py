@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import signal
 import shutil
 import subprocess
@@ -30,12 +31,19 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preparation_cache import LocalCache, fingerprint
+try:
+    from project_metadata import can_overlap_randomizer, default_jobs, triaevum_revision
+except ImportError:
+    def default_jobs(cap=16):
+        return max(2, min(cap, (os.cpu_count() or 4) - 1))
+    def can_overlap_randomizer():
+        return (os.cpu_count() or 4) >= 4
+    def triaevum_revision():
+        return '17218b0cfdb944645bb5cde5249f313dca7e53ce'
 from region_inputs import active_region, input_plan, normalize as normalize_regional_inputs
 
 PROJECT = Path(__file__).resolve().parents[2]
-RUNTIME_REVISION = '17218b0cfdb944645bb5cde5249f313dca7e53ce'
-CANONICAL_CODE = '16a6b0aa4c4784680220a6f780f7f8a73cfb205557aa9f9f0e705179e0613220'
-CANONICAL_ROMFS = 'dae620379c805e96a6187c212dc2b177cf5fdb0c184d526a06ebaeeaa481aa56'
+RUNTIME_REVISION = triaevum_revision()
 
 
 class SetupError(ValueError):
@@ -129,10 +137,14 @@ WINDOWS_COMPILER_TARGETS = {
 
 
 def desktop_randomizer_target(windows_tools):
-    if sys.platform == 'win32' and windows_tools is not None:
-        compiler = json.loads((windows_tools / 'toolchain-manifest.json').read_text())
-        return {'x86_64': 'windows-x64', 'aarch64': 'windows-arm64'}.get(
-            WINDOWS_COMPILER_TARGETS.get(compiler['abi']))
+    if sys.platform == 'win32':
+        if windows_tools is not None:
+            compiler = json.loads((windows_tools / 'toolchain-manifest.json').read_text())
+            return {'x86_64': 'windows-x64', 'aarch64': 'windows-arm64'}.get(
+                WINDOWS_COMPILER_TARGETS.get(compiler['abi']))
+        machine = platform.machine().lower()
+        return {'amd64': 'windows-x64', 'x86_64': 'windows-x64',
+                'arm64': 'windows-arm64', 'aarch64': 'windows-arm64'}.get(machine)
     if sys.platform.startswith('linux') and not hasattr(sys, 'getandroidapilevel'):
         return {'x86_64': 'linux-x64', 'aarch64': 'linux-arm64',
                 'arm64': 'linux-arm64'}.get(platform.machine().lower())
@@ -258,7 +270,34 @@ def desktop_preparation_guard(root):
         os.close(descriptor)
 
 
-def recover_desktop_lock(lock):
+def _process_alive(pid):
+    if type(pid) is not int or pid <= 0:
+        return False
+    if os.name == 'nt':
+        import ctypes
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return code.value == STILL_ACTIVE
+            return False
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OverflowError):
+        return True
+
+
+def recover_desktop_lock(lock, guarded=False):
     if lock.is_symlink():
         raise SetupError('Invalid preparation lock file.')
     try:
@@ -270,19 +309,13 @@ def recover_desktop_lock(lock):
     if not isinstance(owner, dict):
         return
     # A previous guarded worker cannot still hold the advisory lock.
-    if owner.get('desktop_guard') is True:
+    if guarded and owner.get('desktop_guard') is True:
         lock.unlink(missing_ok=True)
         return
-    # Older releases wrote only the PID. Reclaim a legacy lock only when
-    # that process is definitely absent on this machine.
+    # Reclaim a lock left behind by a crashed/terminated worker when its PID is gone.
     pid = owner.get('pid')
-    if type(pid) is int and pid > 0:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            lock.unlink(missing_ok=True)
-        except (PermissionError, OverflowError):
-            pass
+    if type(pid) is int and pid > 0 and not _process_alive(pid):
+        lock.unlink(missing_ok=True)
 
 
 @contextmanager
@@ -293,12 +326,12 @@ def installation_transaction(data_root):
         root.mkdir(parents=True, exist_ok=True)
         lock = root / '.rom-setup.lock'
         with desktop_preparation_guard(root) as guarded:
-            if guarded:
-                recover_desktop_lock(lock)
+            if guarded or os.name == 'nt':
+                recover_desktop_lock(lock, guarded=guarded)
             try:
                 descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             except FileExistsError as error:
-                raise SetupError('Another setup is running. If it was interrupted, close the app and remove .rom-setup.lock before retrying.') from error
+                raise SetupError(f'Another setup is running. If it was interrupted, close the app and remove {lock} before retrying.') from error
             try:
                 with os.fdopen(descriptor, 'w') as stream:
                     json.dump({'pid': os.getpid(), 'started': time.time(), 'desktop_guard': guarded}, stream)
@@ -390,7 +423,7 @@ def prepare_reframed_image(engine, work, ips, elf, readelf, aliases):
 
 class RomSetup:
     def __init__(self, *, engine, ips, elf, host, readelf='arm-none-eabi-readelf',
-                 cmake='cmake', cmake_args=(), jobs=2, progress=None, cancel=None, profile_root=None,
+                 cmake='cmake', cmake_args=(), jobs=None, progress=None, cancel=None, profile_root=None,
                  windows_tools=None, linux_tools=None, ui_resources=None, hd_font_coverage=None, dialogue_font=None, preparation_identity=None):
         if preparation_identity is not None and (len(preparation_identity) != 64 or any(c not in "0123456789abcdef" for c in preparation_identity)):
             raise SetupError("Invalid preparation identity")
@@ -402,7 +435,8 @@ class RomSetup:
         self.dialogue_font = Path(dialogue_font).resolve() if dialogue_font is not None else PROJECT / 'resources/fonts/ReTunedDialogue.qbf'
         self.bundled_dialogue_styles = dialogue_font is None
         self.readelf, self.cmake = str(readelf), str(cmake)
-        self.cmake_args, self.jobs = list(cmake_args), max(1, min(int(jobs), 8))
+        resolved_jobs = default_jobs() if jobs is None else int(jobs)
+        self.cmake_args, self.jobs = list(cmake_args), max(1, min(resolved_jobs, 16))
         self.progress = progress or (lambda event: None)
         self.cancel = cancel or threading.Event()
         self.log = None
@@ -428,9 +462,58 @@ class RomSetup:
             raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
         self.progress({'stage': stage, 'message': message})
 
-    def run(self, command, cwd=None):
+    def _terminate_process(self, process):
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                return
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            if os.name == 'nt':
+                process.kill()
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    return
+            process.wait()
+
+    def run(self, command, cwd=None, ninja_stage=None):
         if self.cancel.is_set():
             raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
+        if ninja_stage is not None:
+            pattern = re.compile(r'^\[(\d+)/(\d+)\]')
+            with subprocess.Popen(list(map(str, command)), cwd=cwd, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, env=self.environment,
+                                  start_new_session=os.name != 'nt', text=True, errors='replace') as process:
+                def reader():
+                    for line in process.stdout:
+                        if self.log is not None:
+                            self.log.write(line)
+                        match = pattern.match(line)
+                        if match:
+                            done, total = int(match.group(1)), int(match.group(2))
+                            self.progress({'stage': ninja_stage,
+                                'message': f'Building native game module ({done} of {total})…',
+                                'completed': done, 'total': total})
+                pump = threading.Thread(target=reader, daemon=True)
+                pump.start()
+                while process.poll() is None:
+                    if self.cancel.wait(0.2):
+                        self._terminate_process(process)
+                        pump.join(timeout=2)
+                        raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
+                pump.join(timeout=2)
+                if self.log is not None:
+                    self.log.flush()
+                if process.returncode:
+                    raise SetupError('A local preparation step failed. See setup.log for details; your existing game data and saves were preserved.')
+            return
         with subprocess.Popen(list(map(str, command)), cwd=cwd, stdout=self.log,
                               stderr=subprocess.STDOUT, env=self.environment, start_new_session=os.name != 'nt') as process:
             while process.poll() is None:
@@ -438,19 +521,7 @@ class RomSetup:
                 if observer is not None:
                     observer(process, command)
                 if self.cancel.wait(0.2):
-                    if os.name == 'nt':
-                        subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    else:
-                        os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        if os.name == 'nt':
-                            process.kill()
-                        else:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        process.wait()
+                    self._terminate_process(process)
                     raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
             if process.returncode:
                 raise SetupError('A local preparation step failed. See setup.log for details; your existing game data and saves were preserved.')
@@ -495,6 +566,19 @@ class RomSetup:
                 raise SetupError('Required local build tool is missing: ' + Path(tool).name)
         if sys.platform.startswith('linux'):
             self.verify_linux_compiler()
+        elif sys.platform == 'darwin':
+            self.verify_macos_compiler()
+
+    def verify_macos_compiler(self):
+        try:
+            compiler = subprocess.run(['xcrun', '--find', 'clang++'], env=self.environment,
+                capture_output=True, text=True, timeout=15)
+            sdk = subprocess.run(['xcrun', '--show-sdk-path'], env=self.environment,
+                capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise SetupError('Apple Command Line Tools are required to compile the game on Mac. Run "xcode-select --install" in Terminal and retry.') from error
+        if compiler.returncode != 0 or sdk.returncode != 0 or not compiler.stdout.strip() or not sdk.stdout.strip():
+            raise SetupError('Apple Command Line Tools (clang++ and macOS SDK) were not found. Run "xcode-select --install" in Terminal, accept the license if prompted, and retry.')
 
     def verify_linux_compiler(self):
         # Use CMake so compiler wrappers, toolchains, and flags match the title build.
@@ -578,145 +662,233 @@ class RomSetup:
                 (work / 'model-romfs.bin').replace(work / 'romfs.bin')
         self.checkpoint('patching', 'Applying the ReTuned HUD and menu integration…')
         image = prepare_reframed_image(engine, work, self.ips, self.elf, self.readelf, asset_receipt['texture_hash_aliases'])
-        generated = work / 'title-source'
-        translation_inputs = {p.relative_to(a32).as_posix(): digest(p) for p in a32.rglob('*')
-            if p.is_file() and p.suffix in ('.py', '.json', '.csv') and '__pycache__' not in p.parts}
-        source_key = fingerprint({'format': 'retuned-title-sources-v1', 'runtime': RUNTIME_REVISION,
-            'tools': translation_inputs, 'generator': digest(PROJECT / 'tools/native/generate_title_sources.py'),
-            'shards': getattr(self, 'title_shards', 64), 'strategy': getattr(self, 'title_shard_strategy', 'stable'),
-            'image': {name: digest(image / name) for name in ('code.bin', 'inventory.csv', 'observed-sites.json')}})
-        # Source trees are large enough to evict reusable object files from a
-        # shared LRU. Keep one bounded source generation in a separate pool.
-        source_cache = getattr(self, 'source_cache', self.cache)
-        restored = source_cache.restore(source_key, generated)
-        if not restored and source_cache is not self.cache:
-            restored = self.cache.restore(source_key, generated)
-            if restored and source_cache.store(source_key, {
-                    p.relative_to(generated).as_posix(): p for p in generated.rglob('*') if p.is_file()}):
-                self.cache.discard(source_key)
-        if restored:
-            self.checkpoint('generating', 'Reusing verified native game code from this device…')
-        else:
-            if generated.exists():
-                shutil.rmtree(generated)
-            self.checkpoint('translating', 'Translating your game locally. This may take several minutes…')
-            # The generator reads instruction words from code.bin. The IR
-            # only needs the control-flow and function records.
-            self.run([sys.executable, a32 / 'whole_aot_program.py', '--code', image / 'code.bin',
-                '--inventory', image / 'inventory.csv', '--boundary-audit',
-                a32 / 'upstream/analysis/codebin_callable_boundary_residue_audit_166.csv',
-                '--observed-sites', image / 'observed-sites.json',
-                '--executable-size', str(next(s['file_size'] for s in json.loads((image / 'process-manifest.json').read_text())['process']['segments'] if s['name'] == 'text')),
-                '--output', work / 'aot-program.json'])
-            program = json.loads((work / 'aot-program.json').read_text())
-            if any(program['counts'].get(name, 0) for name in ('unclaimed_blocks', 'unresolved_static_edges')):
-                raise SetupError('Translation did not cover the complete game; setup was not activated.')
-            external = json.loads((a32 / 'whole_aot_functions.json').read_text())['external_functions']
-            excluded = {f['entry'] for f in external}
-            functions = [f for f in program['functions'] if f['entry'] not in excluded]
-            write_json(work / 'selection.json', {'format': 'oot3d_whole_aot_function_selection_v1',
-                'selection_mode': 'all_lowerable', 'functions': [{'entry': f['entry'], 'name': f['name'],
-                'reason': 'closed ReTuned native translation'} for f in functions],
-                'external_functions': external, 'performance_exclusions': [], 'selection_conflicts': [], 'closure_groups': []})
-            del program, functions
-            gc.collect()
-            self.run([sys.executable, PROJECT / 'tools/native/generate_title_sources.py', '--engine', engine,
-                '--program', work / 'aot-program.json',
-                '--selection', work / 'selection.json', '--code', image / 'code.bin', '--output', generated,
-                '--observed-sites', image / 'observed-sites.json',
-                '--shards', str(getattr(self, 'title_shards', 64)),
-                '--shard-strategy', getattr(self, 'title_shard_strategy', 'stable')])
-            source_cache.store(source_key, {p.name: p for p in generated.iterdir() if p.suffix in ('.cpp', '.h')})
-        sources = {p.name: digest(p) for p in generated.iterdir() if p.suffix in ('.cpp', '.h')}
-        write_json(generated / 'TITLE_SOURCE_MANIFEST.json', {
-            'format': 'triaevum_translated_title_source_v1', 'private_local_artifact': True,
-            'redistributable': False, 'files': sources})
-        self.checkpoint('compiling', 'Building the native game module…')
-        library = self.compile_title(work, generated)
-        self.checkpoint('verifying', 'Verifying the native module before activating setup…')
-        self.verify_title(library)
-        stage = work / 'installation'
-        stage.mkdir()
-        for source, name in ((work / 'canonical-code.bin', 'canonical-code.bin'), (image / 'code.bin', 'code.bin'), (inputs / 'exheader.bin', 'exheader.bin'),
-                             (work / 'romfs.bin', 'romfs.bin'), (library, library.name)):
-            shutil.move(source, stage / name)
-        installation_id = uuid.uuid4().hex
-        final = root / 'installations' / installation_id
-        manifest = json.loads((image / 'process-manifest.json').read_text())
-        if selected_models:
-            manifest['player_models'] = selected_models
-        if available_models:
-            manifest['available_player_models'] = available_models
-        manifest['source'].update(code_bin_path=str(final / 'code.bin'),
-            exheader_path=str(final / 'exheader.bin'), romfs_image_path=str(final / 'romfs.bin'))
-        write_json(stage / 'process-manifest.json', manifest)
-        equipment_art = load_module('_retuned_equipment_art', PROJECT / 'tools/native/prepare_lower_equipment_art.py')
-        asset_receipt['lower_equipment'] = equipment_art.prepare_romfs(
-            stage / 'romfs.bin', stage / 'lower-equipment')
-        shutil.move(work / 'ui-notices', stage / 'ui-notices')
-        if self.hd_font_coverage is not None:
-            asset_receipt['hd_font_coverage'] = ui_assets.verify_font_coverage(self.hd_font_coverage)
-            shutil.copyfile(self.hd_font_coverage, stage / 'font_coverage.zip')
-        else:
-            open_font = load_module('_retuned_open_font', PROJECT / 'tools/native/prepare_open_font.py')
-            native_font = ui_assets.RomFs(stage / 'romfs.bin').read('message/eu/ltn16.qbf')
-            if self.bundled_dialogue_styles:
-                font_manifest = open_font.pair_styles(native_font, PROJECT / 'resources/fonts', stage / 'font_coverage.zip')
-            else:
-                font_manifest = open_font.pair(native_font, self.dialogue_font.read_bytes(),
-                    stage / 'font_coverage.zip', PROJECT / 'resources/fonts/LICENSE.txt')
-            asset_receipt['dialogue_font'] = {'name': font_manifest['name'], 'license': 'OFL-1.1',
-                'source_sha256': digest(PROJECT / 'resources/fonts/ReTunedDialogue-Styles.json'
-                    if self.bundled_dialogue_styles else self.dialogue_font),
-                'styles': ['regular','bold'] if self.bundled_dialogue_styles else ['custom'],
-                'pack_sha256': digest(stage / 'font_coverage.zip')}
-        write_json(stage / 'ui-assets-receipt.json', asset_receipt)
-        write_json(stage / 'setup-receipt.json', {'format': 'retuned_local_setup_v1',
-            'input_region': input_region,
-            'preparation_identity': self.preparation_identity,
-            'runtime_revision': RUNTIME_REVISION, 'platform': platform.system(), 'architecture': platform.machine(),
-            'private_local_artifact': True, 'redistributable': False,
-            'files': {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob('*') if p.is_file()}})
         kit = getattr(self, 'randomizer_kit', None)
-        if kit is not None:
-            sys.path.insert(0, str(PROJECT / 'tools/randomizer'))
-            from prepare_rom import build_title
-            from stage_runtime import stage_runtime
-            self.checkpoint('compiling', 'Preparing Randomizer…')
+        randomizer_proc = None
+        randomizer_log = None
+        randomizer_log_path = None
+        randomizer_result_path = None
+        randomizer_temp = None
+        randomizer_build_root = None
+        original_jobs = self.jobs
+        if kit is not None and self.jobs >= 4 and can_overlap_randomizer():
             target = self.randomizer_target
+            rando_jobs = max(2, self.jobs // 2)
+            self.jobs = max(2, self.jobs - rando_jobs)
             if target.startswith('windows-'):
                 target_options = {'cmake_args': self.cmake_args}
-                build_directory = tempfile.TemporaryDirectory(prefix='retuned-')
+                randomizer_temp = tempfile.TemporaryDirectory(prefix='retuned-')
+                randomizer_build_root = Path(randomizer_temp.name)
             elif target.startswith('linux-'):
                 target_options = {'cmake_args': self.cmake_args}
-                build_directory = nullcontext(work / 'randomizer')
+                randomizer_build_root = work / 'randomizer'
             else:
                 headers = kit.parent / json.loads(kit.read_text())['json_include']
-                target_options = {'json_headers': headers}
-                build_directory = nullcontext(work / 'randomizer')
-            store = profile_root / 'randomizer/runtime-store'
-            # Windows tools can hit MAX_PATH when the build lives under the data directory.
-            with build_directory as build_root:
-                build_root = Path(build_root)
-                try:
-                    result = build_title(rom, kit, self, target, build_root, target_options,
-                                         input_cache=self.input_cache if rom is None else None,
-                                         region=input_region)
-                except (OSError, ValueError, subprocess.CalledProcessError):
-                    if sys.platform == 'win32':
-                        build_log = build_root / 'build/build.log'
-                        if build_log.is_file():
-                            self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
-                    raise
-                if target.startswith(('windows-', 'linux-')):
-                    self.run([self.host, '--verify-title-plugin', result['module']])
-                retained = stage_runtime(result['manifest'], result['module'], store)
-            active = work / 'randomizer-active.json'
-            write_json(active, {'runtime': Path(retained['manifest']).parent.name})
-            os.replace(active, store / 'active.json')
+                target_options = {'json_headers': str(headers)}
+                randomizer_build_root = work / 'randomizer'
+            spec_path = work / 'randomizer-spec.json'
+            randomizer_result_path = work / 'randomizer-result.json'
+            randomizer_log_path = work / 'randomizer-setup.log'
+            write_json(spec_path, {
+                'rom': str(rom) if rom is not None else None,
+                'kit': str(kit),
+                'engine': str(self.engine),
+                'ui_resources': str(self.ui_resources),
+                'cmake': self.cmake,
+                'jobs': rando_jobs,
+                'target': target,
+                'work': str(randomizer_build_root),
+                'target_options': target_options,
+                'input_cache_dir': str(self.input_cache.root) if rom is None else None,
+                'region': input_region,
+            })
+            child_env = dict(self.environment)
+            py_entries = [str(PROJECT / 'tools/native'), str(PROJECT / 'tools/randomizer')]
+            if child_env.get('PYTHONPATH'):
+                py_entries.append(child_env['PYTHONPATH'])
+            child_env['PYTHONPATH'] = os.pathsep.join(py_entries)
+            randomizer_log = randomizer_log_path.open('w', encoding='utf-8')
+            randomizer_proc = subprocess.Popen(
+                [sys.executable, str(PROJECT / 'tools/randomizer/prepare_rom.py'),
+                 '--build-title-json', str(spec_path), '--result-json', str(randomizer_result_path)],
+                stdout=randomizer_log, stderr=subprocess.STDOUT,
+                env=child_env, start_new_session=os.name != 'nt',
+            )
+        try:
+            generated = work / 'title-source'
+            translation_inputs = {p.relative_to(a32).as_posix(): digest(p) for p in a32.rglob('*')
+                if p.is_file() and p.suffix in ('.py', '.json', '.csv') and '__pycache__' not in p.parts}
+            source_key = fingerprint({'format': 'retuned-title-sources-v1', 'runtime': RUNTIME_REVISION,
+                'tools': translation_inputs, 'generator': digest(PROJECT / 'tools/native/generate_title_sources.py'),
+                'shards': getattr(self, 'title_shards', 64), 'strategy': getattr(self, 'title_shard_strategy', 'stable'),
+                'image': {name: digest(image / name) for name in ('code.bin', 'inventory.csv', 'observed-sites.json')}})
+            # Source trees are large enough to evict reusable object files from a
+            # shared LRU. Keep one bounded source generation in a separate pool.
+            source_cache = getattr(self, 'source_cache', self.cache)
+            restored = source_cache.restore(source_key, generated)
+            if not restored and source_cache is not self.cache:
+                restored = self.cache.restore(source_key, generated)
+                if restored and source_cache.store(source_key, {
+                        p.relative_to(generated).as_posix(): p for p in generated.rglob('*') if p.is_file()}):
+                    self.cache.discard(source_key)
+            if restored:
+                self.checkpoint('generating', 'Reusing verified native game code from this device…')
+            else:
+                if generated.exists():
+                    shutil.rmtree(generated)
+                self.checkpoint('translating', 'Translating your game locally. This may take several minutes…')
+                # The generator reads instruction words from code.bin. The IR
+                # only needs the control-flow and function records.
+                self.run([sys.executable, a32 / 'whole_aot_program.py', '--code', image / 'code.bin',
+                    '--inventory', image / 'inventory.csv', '--boundary-audit',
+                    a32 / 'upstream/analysis/codebin_callable_boundary_residue_audit_166.csv',
+                    '--observed-sites', image / 'observed-sites.json',
+                    '--executable-size', str(next(s['file_size'] for s in json.loads((image / 'process-manifest.json').read_text())['process']['segments'] if s['name'] == 'text')),
+                    '--output', work / 'aot-program.json'])
+                program = json.loads((work / 'aot-program.json').read_text())
+                if any(program['counts'].get(name, 0) for name in ('unclaimed_blocks', 'unresolved_static_edges')):
+                    raise SetupError('Translation did not cover the complete game; setup was not activated.')
+                external = json.loads((a32 / 'whole_aot_functions.json').read_text())['external_functions']
+                excluded = {f['entry'] for f in external}
+                functions = [f for f in program['functions'] if f['entry'] not in excluded]
+                write_json(work / 'selection.json', {'format': 'oot3d_whole_aot_function_selection_v1',
+                    'selection_mode': 'all_lowerable', 'functions': [{'entry': f['entry'], 'name': f['name'],
+                    'reason': 'closed ReTuned native translation'} for f in functions],
+                    'external_functions': external, 'performance_exclusions': [], 'selection_conflicts': [], 'closure_groups': []})
+                del program, functions
+                gc.collect()
+                self.run([sys.executable, PROJECT / 'tools/native/generate_title_sources.py', '--engine', engine,
+                    '--program', work / 'aot-program.json',
+                    '--selection', work / 'selection.json', '--code', image / 'code.bin', '--output', generated,
+                    '--observed-sites', image / 'observed-sites.json',
+                    '--shards', str(getattr(self, 'title_shards', 64)),
+                    '--shard-strategy', getattr(self, 'title_shard_strategy', 'stable'),
+                    '--jobs', str(self.jobs)])
+                source_cache.store(source_key, {p.name: p for p in generated.iterdir() if p.suffix in ('.cpp', '.h')})
+            sources = {p.name: digest(p) for p in generated.iterdir() if p.suffix in ('.cpp', '.h')}
+            write_json(generated / 'TITLE_SOURCE_MANIFEST.json', {
+                'format': 'triaevum_translated_title_source_v1', 'private_local_artifact': True,
+                'redistributable': False, 'files': sources})
+            self.checkpoint('compiling', 'Building the native game module…')
+            library = self.compile_title(work, generated)
+            self.checkpoint('verifying', 'Verifying the native module before activating setup…')
+            self.verify_title(library)
+            stage = work / 'installation'
+            stage.mkdir()
+            for source, name in ((work / 'canonical-code.bin', 'canonical-code.bin'), (image / 'code.bin', 'code.bin'), (inputs / 'exheader.bin', 'exheader.bin'),
+                                 (work / 'romfs.bin', 'romfs.bin'), (library, library.name)):
+                shutil.move(source, stage / name)
+            installation_id = uuid.uuid4().hex
+            final = root / 'installations' / installation_id
+            manifest = json.loads((image / 'process-manifest.json').read_text())
+            if selected_models:
+                manifest['player_models'] = selected_models
+            if available_models:
+                manifest['available_player_models'] = available_models
+            manifest['source'].update(code_bin_path=str(final / 'code.bin'),
+                exheader_path=str(final / 'exheader.bin'), romfs_image_path=str(final / 'romfs.bin'))
+            write_json(stage / 'process-manifest.json', manifest)
+            equipment_art = load_module('_retuned_equipment_art', PROJECT / 'tools/native/prepare_lower_equipment_art.py')
+            asset_receipt['lower_equipment'] = equipment_art.prepare_romfs(
+                stage / 'romfs.bin', stage / 'lower-equipment')
+            shutil.move(work / 'ui-notices', stage / 'ui-notices')
+            if self.hd_font_coverage is not None:
+                asset_receipt['hd_font_coverage'] = ui_assets.verify_font_coverage(self.hd_font_coverage)
+                shutil.copyfile(self.hd_font_coverage, stage / 'font_coverage.zip')
+            else:
+                open_font = load_module('_retuned_open_font', PROJECT / 'tools/native/prepare_open_font.py')
+                native_font = ui_assets.RomFs(stage / 'romfs.bin').read('message/eu/ltn16.qbf')
+                if self.bundled_dialogue_styles:
+                    font_manifest = open_font.pair_styles(native_font, PROJECT / 'resources/fonts', stage / 'font_coverage.zip')
+                else:
+                    font_manifest = open_font.pair(native_font, self.dialogue_font.read_bytes(),
+                        stage / 'font_coverage.zip', PROJECT / 'resources/fonts/LICENSE.txt')
+                asset_receipt['dialogue_font'] = {'name': font_manifest['name'], 'license': 'OFL-1.1',
+                    'source_sha256': digest(PROJECT / 'resources/fonts/ReTunedDialogue-Styles.json'
+                        if self.bundled_dialogue_styles else self.dialogue_font),
+                    'styles': ['regular','bold'] if self.bundled_dialogue_styles else ['custom'],
+                    'pack_sha256': digest(stage / 'font_coverage.zip')}
+            write_json(stage / 'ui-assets-receipt.json', asset_receipt)
+            write_json(stage / 'setup-receipt.json', {'format': 'retuned_local_setup_v1',
+                'input_region': input_region,
+                'preparation_identity': self.preparation_identity,
+                'runtime_revision': RUNTIME_REVISION, 'platform': platform.system(), 'architecture': platform.machine(),
+                'private_local_artifact': True, 'redistributable': False,
+                'files': {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob('*') if p.is_file()}})
+            pending_randomizer_active = None
+            if kit is not None:
+                sys.path.insert(0, str(PROJECT / 'tools/randomizer'))
+                from prepare_rom import build_title
+                from stage_runtime import stage_runtime
+                self.checkpoint('randomizer', 'Finishing Randomizer module…' if randomizer_proc is not None else 'Preparing Randomizer…')
+                target = self.randomizer_target
+                store = profile_root / 'randomizer/runtime-store'
+                if randomizer_proc is not None:
+                    while randomizer_proc.poll() is None:
+                        if self.cancel.wait(0.2):
+                            self._terminate_process(randomizer_proc)
+                            raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
+                    if randomizer_log is not None:
+                        randomizer_log.close()
+                        randomizer_log = None
+                    if self.log is not None and randomizer_log_path is not None and randomizer_log_path.is_file():
+                        self.log.write('\n--- Randomizer preparation ---\n')
+                        self.log.write(randomizer_log_path.read_text(encoding='utf-8', errors='replace'))
+                        self.log.flush()
+                    if randomizer_proc.returncode:
+                        if sys.platform == 'win32' and randomizer_build_root is not None:
+                            build_log = randomizer_build_root / 'build/build.log'
+                            if build_log.is_file() and self.log is not None:
+                                self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
+                                self.log.flush()
+                        raise SetupError('Randomizer preparation failed. See setup.log for details; your existing game data and saves were preserved.')
+                    result = json.loads(randomizer_result_path.read_text(encoding='utf-8'))
+                    if target.startswith(('windows-', 'linux-')):
+                        self.run([self.host, '--verify-title-plugin', result['module']])
+                    retained = stage_runtime(result['manifest'], result['module'], store)
+                else:
+                    if target.startswith('windows-'):
+                        target_options = {'cmake_args': self.cmake_args}
+                        build_directory = tempfile.TemporaryDirectory(prefix='retuned-')
+                    elif target.startswith('linux-'):
+                        target_options = {'cmake_args': self.cmake_args}
+                        build_directory = nullcontext(work / 'randomizer')
+                    else:
+                        headers = kit.parent / json.loads(kit.read_text())['json_include']
+                        target_options = {'json_headers': headers}
+                        build_directory = nullcontext(work / 'randomizer')
+                    # Windows tools can hit MAX_PATH when the build lives under the data directory.
+                    with build_directory as build_root:
+                        build_root = Path(build_root)
+                        try:
+                            result = build_title(rom, kit, self, target, build_root, target_options,
+                                                 input_cache=self.input_cache if rom is None else None,
+                                                 region=input_region)
+                        except (OSError, ValueError, subprocess.CalledProcessError):
+                            if sys.platform == 'win32':
+                                build_log = build_root / 'build/build.log'
+                                if build_log.is_file():
+                                    self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
+                            raise
+                        if target.startswith(('windows-', 'linux-')):
+                            self.run([self.host, '--verify-title-plugin', result['module']])
+                        retained = stage_runtime(result['manifest'], result['module'], store)
+                pending_randomizer_active = (store, Path(retained['manifest']).parent.name)
+        finally:
+            self.jobs = original_jobs
+            if randomizer_proc is not None and randomizer_proc.poll() is None:
+                self._terminate_process(randomizer_proc)
+            if randomizer_log is not None:
+                randomizer_log.close()
+            if randomizer_temp is not None:
+                randomizer_temp.cleanup()
         self.checkpoint('activating', 'Finishing setup…')
         target = activate(root, stage, installation_id,
             lambda target: launch_profile(self.profile_root or root, target, input_region=input_region), profile_root=self.profile_root)
+        if pending_randomizer_active is not None:
+            store, runtime_id = pending_randomizer_active
+            active = work / 'randomizer-active.json'
+            write_json(active, {'runtime': runtime_id})
+            os.replace(active, store / 'active.json')
         self.progress({'stage': 'complete', 'message': 'Setup complete. Your game is ready.', 'installation': str(target)})
         return target
 
@@ -786,7 +958,7 @@ class RomSetup:
         if sys.platform == 'darwin':
             args.append('-DCMAKE_OSX_ARCHITECTURES=arm64')
         self.run([*args, *self.cmake_args])
-        self.run([self.cmake, '--build', build, '--parallel', str(self.jobs)])
+        self.run([self.cmake, '--build', build, '--parallel', str(self.jobs)], ninja_stage='compiling')
         extension = '.dylib' if sys.platform == 'darwin' else '.dll' if os.name == 'nt' else '.so'
         library = build / ('triaevum_title_aot' + extension)
         return library
@@ -818,7 +990,7 @@ def launch_profile(root, installation, *, input_region=None):
                 arguments.extend([flag, value])
         return {**previous, 'arguments': arguments,
                 **({'native_input_region': input_region} if input_region is not None else {})}
-    desktop_interpolation = sys.platform == 'win32' or (
+    desktop_interpolation = sys.platform in ('win32', 'darwin') or (
         sys.platform.startswith('linux') and not hasattr(sys, 'getandroidapilevel'))
     timing = 'native30_interpolated' if desktop_interpolation else 'native30_no_interpolation'
     arguments = ['--a32-process-manifest', str(installation / 'process-manifest.json'),
@@ -892,7 +1064,7 @@ def main():
         parser.add_argument('--' + field, type=Path)
     parser.add_argument('--readelf', default='arm-none-eabi-readelf')
     parser.add_argument('--cmake-arg', action='append', default=[])
-    parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--jobs', type=int, default=default_jobs())
     parser.add_argument('--progress-file', type=Path)
     parser.add_argument('--cancel-file', type=Path)
     args = parser.parse_args()
@@ -945,6 +1117,9 @@ def main():
             progress({'stage': 'checked', 'message': 'Local preparation tools are ready.'})
         else:
             setup.prepare(args.rom, args.data_root)
+    except SetupCancelled as cancelled:
+        progress({'stage': 'cancelled', 'message': str(cancelled)})
+        return 1
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         progress({'stage': 'error', 'message': storage_error_message(error, args.data_root or tempfile.gettempdir())})
         return 1

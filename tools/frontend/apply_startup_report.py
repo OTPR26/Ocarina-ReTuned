@@ -7,6 +7,9 @@ def apply(engine):
     engine = Path(engine)
     header = engine / 'runtime/three_ds_recomp/include/fast/oot3d/retuned_startup_report.h'
     header.write_text(Path(__file__).with_name('startup_report.h').read_text())
+    graphics = engine / 'runtime/three_ds_recomp/src/fast/oot3d/graphics_settings_window.cpp'
+    edit(graphics, '#include <algorithm>',
+         '#include <algorithm>\n#include "fast/oot3d/retuned_startup_report.h"')
     main = engine / 'tools/oot3d/native_game_runtime/oot3d_native_game.cpp'
     edit(main, '#include "oot3d_demo_host_context.h"',
          '#include "oot3d_demo_host_context.h"\n#include "fast/oot3d/retuned_startup_report.h"')

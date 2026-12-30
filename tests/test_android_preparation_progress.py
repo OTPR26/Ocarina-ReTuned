@@ -12,8 +12,8 @@ class AndroidPreparationProgressTests(unittest.TestCase):
     def test_progress_and_estimates(self):
         java_home = os.environ.get("JAVA_HOME")
         javac = str(Path(java_home) / "bin/javac") if java_home else shutil.which("javac")
-        if not javac:
-            self.skipTest("Java 17+ is needed for the Android preparation tests")
+        if not javac or subprocess.run([javac, "-version"], capture_output=True).returncode:
+            self.skipTest("Set JAVA_HOME to an installed JDK")
         java = str(Path(javac).with_name("java"))
         with tempfile.TemporaryDirectory(prefix="retuned-progress-tests-") as output:
             subprocess.run([javac, "-d", output,

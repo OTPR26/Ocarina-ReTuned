@@ -34,8 +34,12 @@ extern "C" const char* RetunedInitializeVulkan(const char* hooks, const char* di
         void* helper = dlopen((hookPath + "/libretuned_driver.so").c_str(), RTLD_NOW | RTLD_LOCAL);
         using Open = void* (*)(const char*, const char*, const char*);
         auto open = helper ? reinterpret_cast<Open>(dlsym(helper, "RetunedOpenCustomDriver")) : nullptr;
-        if (!open) return "The custom-driver helper is unavailable. Select System driver to recover.";
+        if (!open) {
+            if (helper) dlclose(helper);
+            return "The custom-driver helper is unavailable. Select System driver to recover.";
+        }
         loader = open(hookPath.c_str(), driverPath.c_str(), driverName.c_str());
+        if (!loader) dlclose(helper);
     }
     if (!loader) return "The selected graphics driver could not be loaded. Select System driver to recover.";
     selection = requested;

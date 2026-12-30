@@ -20,4 +20,17 @@ int main() { @autoreleasepool {
  assert([ResolvePaths(ios,bundle,data) isEqual:expected]);
  NSString* other=@"/var/mobile/Containers/Data/Application/OLD/Library/Caches/OcarinaReTunedOther/pack";
  assert([ResolvePaths(other,bundle,data) isEqual:other]);
+ NSFileManager* fm=NSFileManager.defaultManager;
+ NSString* tempBundle=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+ assert([fm createDirectoryAtPath:[tempBundle stringByAppendingPathComponent:@"Textures/empty"] withIntermediateDirectories:YES attributes:nil error:nil]);
+ assert(BundledTexturePackPath(tempBundle)==nil);
+ NSString* altPack=[tempBundle stringByAppendingPathComponent:@"Textures/0004000000033400"];
+ assert([fm createDirectoryAtPath:altPack withIntermediateDirectories:YES attributes:nil error:nil]);
+ assert([@"{}" writeToFile:[altPack stringByAppendingPathComponent:@"pack.json"] atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+ assert([BundledTexturePackPath(tempBundle) isEqual:altPack]);
+ NSString* ootPack=[tempBundle stringByAppendingPathComponent:@"Textures/0004000000033500"];
+ assert([fm createDirectoryAtPath:ootPack withIntermediateDirectories:YES attributes:nil error:nil]);
+ assert([@"{}" writeToFile:[ootPack stringByAppendingPathComponent:@"pack.json"] atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+ assert([BundledTexturePackPath(tempBundle) isEqual:ootPack]);
+ [fm removeItemAtPath:tempBundle error:nil];
  }}

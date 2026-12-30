@@ -5,7 +5,7 @@ on:
       randomizer:
         description: Build the Windows x64 Randomizer candidate
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -39,8 +39,8 @@ jobs:
         id: vcpkg_cache
         with:
           path: vcpkg-cache
-          key: retuned-windows-portable-x64-v2-${{ github.sha }}
-          restore-keys: retuned-windows-portable-x64-v2-
+          key: retuned-windows-portable-x64-v3-${{ hashFiles('tools/native/windows-triplets/**', 'tools/native/windows-cross-ports/**', 'tools/native/stage_windows_toolchain.py', 'resources/version.json') }}
+          restore-keys: retuned-windows-portable-x64-v3-
       - name: Stage pinned portable Windows compiler
         shell: pwsh
         run: |
@@ -156,4 +156,4 @@ jobs:
         if: always() && steps.vcpkg_cache.outputs.cache-hit != 'true'
         with:
           path: vcpkg-cache
-          key: retuned-windows-portable-x64-v2-${{ github.sha }}
+          key: ${{ steps.vcpkg_cache.outputs.cache-primary-key }}

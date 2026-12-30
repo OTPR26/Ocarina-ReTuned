@@ -17,4 +17,17 @@ int main(){
  assert(!ReplacementFits(2048,2048,16*1024*1024,TextureGpuBudget-1,0));
  assert(!ReplacementFits(1024,1024,4*1024*1024,0,TextureUploadPerFrame));
  assert(ReplacementFits(512,512,1024*1024,0,1024*1024));
+ assert(SelectTargetScale(1.0f)==3u);
+ assert(SelectTargetScale(0.9f)==3u);
+ assert(SelectTargetScale(0.0f)==3u);
+ assert(SelectTargetScale(2.0f/3.0f)==2u);
+ assert(SelectTargetScale(0.5f)==2u);
+ assert(MapPicaWrapMode(0)==WrapMode::ClampToEdge);
+ assert(MapPicaWrapMode(1)==WrapMode::ClampToBorder);
+ assert(MapPicaWrapMode(2)==WrapMode::Repeat);
+ assert(MapPicaWrapMode(3)==WrapMode::MirroredRepeat);
+ assert(MapPicaWrapMode(4)==WrapMode::ClampToEdge);
+ assert(MapPicaWrapMode(5)==WrapMode::ClampToBorder);
+ assert(MapPicaWrapMode(6)==WrapMode::Repeat);
+ assert(MapPicaWrapMode(7)==WrapMode::Repeat);
 }

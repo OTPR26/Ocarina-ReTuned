@@ -194,6 +194,20 @@ void RunLauncher::Cancel() { cancel_ = true; }
 std::array<RunSlot, 3> RunLauncher::Slots() const { return catalog_.List(); }
 bool RunLauncher::Create(unsigned slot, const std::string& seed) { return Begin(slot, seed); }
 bool RunLauncher::Continue(unsigned slot) { return Begin(slot, std::nullopt); }
+bool RunLauncher::Delete(unsigned slot) {
+    if (Busy() || slot >= 3) return false;
+    if (catalog_.Read(slot).status == RunStatus::Empty) return false;
+    try {
+        catalog_.Delete(slot);
+        std::lock_guard lock(mutex_);
+        status_ = "Slot " + std::to_string(slot + 1) + " deleted.";
+        return true;
+    } catch (const std::exception& error) {
+        std::lock_guard lock(mutex_);
+        status_ = error.what();
+        return false;
+    }
+}
 std::string RunLauncher::Export(unsigned slot) const {
     if (Busy()) throw std::runtime_error("Wait for the current randomizer operation");
     return ExportRun(appData_,slot);

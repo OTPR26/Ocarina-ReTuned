@@ -41,12 +41,21 @@ void DrawPlatformDisplaySettings(const Config& config, Toggle toggle) {
             config->SetBool("Interface.DualEquipmentPanel", panel);
             config->Save();
         }
-        ImGui::TextWrapped("Uses spare space below the 4:3 game picture. Best on taller secondary displays, like the AYN Thor.");
+        ImGui::TextWrapped(
+#ifdef RETUNED_ANDROID_DISPLAY_SETTINGS
+            "Uses spare space below the 4:3 game picture. Best on taller secondary displays, like the AYN Thor."
+#else
+            "Uses spare space below the 4:3 game picture when extra room is available on the lower screen."
+#endif
+        );
     }
 #ifdef RETUNED_ANDROID_DISPLAY_SETTINGS
     if (mode == 1 && !AndroidLowerAvailable.load())
         ImGui::TextWrapped("Dual screen uses a connected second display. Using Single until it is available.");
     if (AndroidDualSelected.load() != AndroidGuestDualActive.load())
+        ImGui::TextWrapped("Screen mode changes after closing game menus and returning to gameplay.");
+#else
+    if ((DuoDisplay.Preference() == ScreenPreference::Dual) != ProbeGuestDualActive.load())
         ImGui::TextWrapped("Screen mode changes after closing game menus and returning to gameplay.");
 #endif
 #endif

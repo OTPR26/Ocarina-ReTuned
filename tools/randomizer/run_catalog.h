@@ -30,6 +30,7 @@ public:
                     const std::vector<RunSave>& saves, const Bytes& system,
                     bool allowDevelopmentSeed = false);
     RunSlot Select(unsigned slot, const std::string& preparedRuntimeHash) const;
+    void Delete(unsigned slot);
 private:
     std::filesystem::path SlotPath(unsigned slot) const;
     std::filesystem::path root_;

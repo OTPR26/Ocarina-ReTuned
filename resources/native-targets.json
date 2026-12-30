@@ -1,14 +1,22 @@
 {
   "schema": 1,
+  "version": "1.0.0",
   "runtime_revision": "17218b0cfdb944645bb5cde5249f313dca7e53ce",
   "targets": [
-    {"platform": "macOS", "architecture": "arm64", "module_target": "aarch64-apple-darwin", "renderer": "Vulkan via MoltenVK"},
-    {"platform": "Android", "architecture": "arm64-v8a", "module_target": "aarch64-linux-android", "renderer": "Vulkan", "minimum_api": 29}
+    {"platform": "Windows", "architecture": "x64", "module_target": "x86_64-w64-mingw32", "renderer": "Vulkan"},
+    {"platform": "Windows", "architecture": "arm64", "module_target": "aarch64-w64-mingw32", "renderer": "Vulkan", "status": "experimental"},
+    {"platform": "macOS", "architecture": "arm64", "module_target": "aarch64-apple-darwin", "renderer": "Vulkan via MoltenVK", "minimum_os": "15.0"},
+    {"platform": "Linux", "architecture": "x86_64", "module_target": "x86_64-linux-gnu", "renderer": "Vulkan"},
+    {"platform": "Linux", "architecture": "arm64", "module_target": "aarch64-linux-gnu", "renderer": "Vulkan", "status": "experimental"},
+    {"platform": "Android", "architecture": "arm64-v8a", "module_target": "aarch64-linux-android", "renderer": "Vulkan", "minimum_api": 29},
+    {"platform": "iOS", "architecture": "arm64", "module_target": "aarch64-apple-ios", "renderer": "Vulkan via MoltenVK", "minimum_os": "17.0"},
+    {"platform": "tvOS", "architecture": "arm64", "module_target": "aarch64-apple-tvos", "renderer": "Vulkan via MoltenVK", "minimum_os": "17.0"},
+    {"platform": "Switch", "architecture": "arm64", "module_target": "aarch64-none-elf", "renderer": "deko3d", "status": "experimental"}
   ],
   "distribution": {
     "translated_game_code": "generated locally from the user's ROM; never uploaded",
     "game_assets": "extracted locally from the user's ROM; never uploaded",
     "restricted_modules": "iMMERSE and DLSS disabled",
-    "release_status": "prototype; no release approved"
+    "release_status": "1.0.0"
   }
 }

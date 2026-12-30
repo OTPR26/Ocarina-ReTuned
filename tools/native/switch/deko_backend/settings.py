@@ -31,8 +31,9 @@ def apply(engine):
 #ifdef RETUNED_SWITCH_DEKO
     if (auto settingsWindow = GetGuiWindow("OOT3D Graphics")) settingsWindow->ToggleVisibility();
 #elif defined(ENABLE_OOT3D_VULKAN)''')
-    replace(gui, '#else\n            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma: settings");',
-        '#elif defined(RETUNED_SWITCH_DEKO)\n            ImGui::TextDisabled("Minus: settings. B: back.");\n#else\n            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma: settings");')
+    if '#if defined(__SWITCH__)\n            ImGui::TextDisabled("Minus' not in gui.read_text():
+        replace(gui, '#else\n            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma: settings");',
+            '#elif defined(RETUNED_SWITCH_DEKO)\n            ImGui::TextDisabled("Minus: settings. B: back.");\n#else\n            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma: settings");')
     panel = runtime / 'src/fast/oot3d/graphics_settings_window.cpp'
     replace(panel, '      case SettingsPage::Graphics:\n        if(!mobile)DrawPresetSelector();',
         '''      case SettingsPage::Graphics:
@@ -70,6 +71,12 @@ def apply(engine):
         changed = true;
     }
     if (switchRate) ImGui::TextWrapped("Interpolated 60 FPS. Performance on physical Switch hardware is unverified; use 30 FPS if frame pacing suffers.");
+    int switchScale = settings.InternalResolutionScale < 0.85F ? 0 : 1;
+    if (ImGui::Combo("Internal resolution", &switchScale,
+            "2x — 480p (performance)\\0" "3x — 720p (default)\\0")) {
+        settings.InternalResolutionScale = switchScale ? 1.0F : (2.0F / 3.0F);
+        changed = true;
+    }
 #else
     const char* const frameRates[] = {
         "Original 30 FPS", "Interpolated 2x (60 FPS)",

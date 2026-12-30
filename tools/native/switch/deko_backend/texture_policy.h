@@ -22,4 +22,18 @@ inline bool ReplacementFits(unsigned width,unsigned height,size_t bytes,
  // One larger mobile atlas may upload first; don't burst many in one frame.
  return uploaded==0||(uploaded<TextureUploadPerFrame&&bytes<=TextureUploadPerFrame-uploaded);
 }
+inline unsigned SelectTargetScale(float renderScale) noexcept {
+ return renderScale > 0.0f && renderScale < 0.85f ? 2u : 3u;
+}
+// PICA200 3-bit texture wrap mode: 0=ClampToEdge, 1=ClampToBorder, 2=Repeat,
+// 3=MirroredRepeat; undocumented modes 4..7 mirror hardware/Citra fallbacks.
+enum class WrapMode : unsigned { ClampToEdge = 0, ClampToBorder = 1, Repeat = 2, MirroredRepeat = 3 };
+inline WrapMode MapPicaWrapMode(unsigned picaWrap) noexcept {
+ switch (picaWrap & 7u) {
+  case 0u: case 4u: return WrapMode::ClampToEdge;
+  case 1u: case 5u: return WrapMode::ClampToBorder;
+  case 3u: return WrapMode::MirroredRepeat;
+  default: return WrapMode::Repeat;
+ }
+}
 }

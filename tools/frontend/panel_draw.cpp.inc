@@ -77,12 +77,15 @@ void GraphicsSettingsPanel::Draw() {
         }
 #ifdef __APPLE__
         ImGui::SeparatorText("iCloud saves");
-        bool cloudEnabled=RetunedSaveSyncEnabled();
+        const bool cloudAvailable=RetunedSaveSyncAvailable();
+        bool cloudEnabled=cloudAvailable && RetunedSaveSyncEnabled();
+        ImGui::BeginDisabled(!cloudAvailable);
         if(RetunedFrontend::Toggle("Sync game saves with iCloud",&cloudEnabled))RetunedSaveSyncSetEnabled(cloudEnabled);
         char cloudStatus[384];RetunedSaveSyncStatus(cloudStatus,sizeof(cloudStatus));
+        ImGui::EndDisabled();
         ImGui::TextWrapped("%s",cloudStatus);
-        if(cloudEnabled && ImGui::Button("Sync now"))RetunedSaveSyncRequest();
-        if(RetunedSaveSyncConflict()) {
+        if(cloudAvailable && cloudEnabled && ImGui::Button("Sync now"))RetunedSaveSyncRequest();
+        if(cloudAvailable && RetunedSaveSyncConflict()) {
             ImGui::TextWrapped("Your devices have different progress. Previous saves are backed up before replacement.");
             ImGui::BeginDisabled(!RetunedFrontend::StartupVisible);
             if(ImGui::Button("Use this device's saves"))RetunedSaveSyncResolve(false);
@@ -90,7 +93,9 @@ void GraphicsSettingsPanel::Draw() {
             ImGui::EndDisabled();
             if(!RetunedFrontend::StartupVisible)ImGui::TextWrapped("Restart to the app startup screen to choose saves safely.");
         }
-        ImGui::TextWrapped("Only game saves sync. Graphics, controls and texture folders stay on this device.");
+        ImGui::TextWrapped(cloudAvailable
+            ?"Only game saves sync. Graphics, controls and texture folders stay on this device."
+            :"iCloud sync is off in unsigned and account-free downloads. Local saves work normally.");
 #endif
         auto config=Ship::Context::GetRawInstance()->GetConfig();
         RetunedFrontend::DrawPlatformDisplaySettings(config,RetunedFrontend::Toggle);
@@ -145,7 +150,7 @@ void GraphicsSettingsPanel::Draw() {
         auto config=Ship::Context::GetRawInstance()->GetConfig();
         int weight=config->GetString("Interface.DialogueFontWeight","bold")=="regular" ? 0 : 1;
         ImGui::BeginDisabled(!RetunedFrontend::DialogueFontChoicesAvailable);
-        if(ImGui::Combo("Dialogue font",&weight,"Regular\0Bold\0")) {
+        if(ImGui::Combo("Dialogue font (applies after restart)",&weight,"Regular\0Bold\0")) {
             config->SetString("Interface.DialogueFontWeight",weight==0 ? "regular" : "bold");
             config->Save();
         }
@@ -182,6 +187,26 @@ void GraphicsSettingsPanel::Draw() {
         ImGui::TextDisabled("%s", RetunedFrontend::PreviewVersion);
         ImGui::Spacing();
         ImGui::TextWrapped("Based on TriAevum by coccofresco.");
+        ImGui::Spacing();
+        if(ImGui::Button("Error report"))RetunedFrontend::OpenStartupReport();
+#if !defined(__ANDROID__)
+        if(RetunedFrontend::ReportRequested) {
+            ImGui::OpenPopup("Settings error report");
+            RetunedFrontend::ReportRequested=false;
+        }
+        if(ImGui::BeginPopupModal("Settings error report",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+            const auto* text=RetunedFrontend::ReportText.empty()?"No error report has been captured.":RetunedFrontend::ReportText.c_str();
+            ImGui::BeginChild("SettingsReportDetails",{std::min(ImGui::GetIO().DisplaySize.x*.75f,font*36),std::min(ImGui::GetIO().DisplaySize.y*.6f,font*20)},true);
+            ImGui::TextWrapped("%s",text);
+            ImGui::EndChild();
+#if !defined(__SWITCH__) && !(defined(__APPLE__) && TARGET_OS_TV)
+            if(ImGui::Button("Copy"))ImGui::SetClipboardText(text);
+            ImGui::SameLine();
+#endif
+            if(ImGui::Button("Close")||ImGui::IsKeyPressed(ImGuiKey_Escape,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false))ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+#endif
         break;
       case SettingsPage::SaveStates:drawTabs("Save states");break;
       case SettingsPage::SaveFiles:

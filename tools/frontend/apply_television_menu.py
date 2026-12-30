@@ -55,7 +55,7 @@ def apply(engine):
     controls=engine/'tools/oot3d/native_game_runtime/oot3d_native_controls_settings_panel.cpp'
     edit(controls,'#include <utility>','#include <utility>\n#include <type_traits>')
     # Preserve existing values for visibility, but offer applicable presets and inputs.
-    edit(controls,'      const auto option = ControlWidgets::DisplayName(name(values[index]));', '''      if(RetunedFrontend::TelevisionPlatform() && values[index]!=*value) {
+    edit(controls,'      const auto option = ControlWidgets::DisplayName(name(values[index]));', '''      if(RetunedFrontend::GamepadOnlyPlatform() && values[index]!=*value) {
         if constexpr(std::is_same_v<Enum,NativeControlProfile>) {
           if(values[index]!=NativeControlProfile::Controller)continue;
         }
@@ -65,6 +65,6 @@ def apply(engine):
       }
       const auto option = ControlWidgets::DisplayName(name(values[index]));''')
     edit(controls,'    if (SourceUses(mControlDraft.NativeAimSource,\n                   NativeMotionSource::Mouse)) {',
-         '    if (!RetunedFrontend::TelevisionPlatform() && SourceUses(mControlDraft.NativeAimSource,\n                   NativeMotionSource::Mouse)) {')
+         '    if (!RetunedFrontend::GamepadOnlyPlatform() && SourceUses(mControlDraft.NativeAimSource,\n                   NativeMotionSource::Mouse)) {')
     edit(controls,'    if (SourceUses(mControlDraft.FreeCameraSource,\n                   NativeMotionSource::Mouse)) {',
-         '    if (!RetunedFrontend::TelevisionPlatform() && SourceUses(mControlDraft.FreeCameraSource,\n                   NativeMotionSource::Mouse)) {')
+         '    if (!RetunedFrontend::GamepadOnlyPlatform() && SourceUses(mControlDraft.FreeCameraSource,\n                   NativeMotionSource::Mouse)) {')

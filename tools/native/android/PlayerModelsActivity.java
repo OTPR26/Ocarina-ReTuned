@@ -3,9 +3,11 @@ package org.triaevum.android;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.widget.*;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
@@ -65,7 +67,7 @@ public final class PlayerModelsActivity extends Activity {
         modelMode.setAdapter(models);modelMode.setPopupBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.rgb(24,34,48)));
         panel.addView(modelMode);
         importedName=new TextView(this);importedName.setTextColor(Color.WHITE);InterfaceTypography.body(importedName);panel.addView(importedName);
-        importButton=button(panel,"Import PAK file",()->{
+        importButton=button(panel,"Import PAK / ZOBJ file",()->{
             selectedAge=role();
             try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
                 .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -76,10 +78,9 @@ public final class PlayerModelsActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> parent) { }
             @Override public void onItemSelected(AdapterView<?> parent,android.view.View view,int position,long id) {
                 if(refreshing||busy)return;
-                importButton.setVisibility(position==1?android.view.View.VISIBLE:android.view.View.GONE);
                 boolean imported=position==1;
                 if(imported==currentImported)return;
-                if(imported&&!hasImported) { importedName.setText("No PAK model imported for this age. Choose Import PAK file.");return; }
+                if(imported&&!hasImported) { importedName.setText("No PAK model imported for this age. Choose Import PAK / ZOBJ file.");return; }
                 run(null,role(),imported);
             }
         });
@@ -104,7 +105,22 @@ public final class PlayerModelsActivity extends Activity {
             try (PreparationSession session=PreparationSession.acquire(new File(getFilesDir(),"native-data"))) {
                 session.recoverInterruptedPreparation(getFilesDir());
                 if(selection!=null) {
-                    input = File.createTempFile("player-model-",".pak",getCacheDir());
+                    String displayName = "player-model.pak";
+                    try (Cursor cursor = getContentResolver().query(selection.getData(), new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                            String candidate = cursor.getString(0);
+                            if (candidate != null) {
+                                candidate = candidate.replaceAll("[^A-Za-z0-9._ -]", "_").trim();
+                                String lower = candidate.toLowerCase(java.util.Locale.ROOT);
+                                if (!candidate.isEmpty() && (lower.endsWith(".pak") || lower.endsWith(".zobj"))) {
+                                    displayName = candidate.substring(0, Math.min(120, candidate.length()));
+                                }
+                            }
+                        }
+                    } catch (RuntimeException ignored) { }
+                    File tempDir = new File(getCacheDir(), "pm-" + java.util.UUID.randomUUID());
+                    if (!tempDir.mkdirs()) throw new IOException("Cannot stage model file");
+                    input = new File(tempDir, displayName);
                     try(InputStream source=getContentResolver().openInputStream(selection.getData()); OutputStream out=new FileOutputStream(input)) {
                         if(source==null)throw new IOException("Cannot open selected model");
                         byte[] block=new byte[65536]; int count; long total=0;
@@ -122,10 +138,14 @@ public final class PlayerModelsActivity extends Activity {
                     root.getAbsolutePath(),new File(getFilesDir(),"native-data").getAbsolutePath(),input==null?null:input.getAbsolutePath(),role,useImported);
                 runOnUiThread(()->{refreshSelection();message.setText(selection==null?(useImported?"Imported model selected.":"Original Link selected. Your PAK is retained."):"Player model imported. Return to the app to try it.");});
             } catch(Exception error) {
-                // Python tracebacks may contain private paths. Keep them out of UI reports.
-                runOnUiThread(()->message.setText("Model import could not finish. Choose a supported OoT child/adult human model. Your previous game setup is unchanged."));
+                String safe = friendlyModelError(error);
+                runOnUiThread(()->message.setText(safe));
             } finally {
-                if(input!=null)input.delete();
+                if(input!=null) {
+                    File parent = input.getParentFile();
+                    input.delete();
+                    if (parent != null && parent.getName().startsWith("pm-")) parent.delete();
+                }
                 runOnUiThread(()->setBusy(false));
             }
         },"retuned-player-model").start();
@@ -161,8 +181,27 @@ public final class PlayerModelsActivity extends Activity {
             }
         } catch(Exception error) { name="Model status is unavailable. Return to startup and try again."; }
         modelMode.setSelection(currentImported?1:0);importedName.setText(name);
-        importButton.setVisibility(currentImported?android.view.View.VISIBLE:android.view.View.GONE);
+        importButton.setVisibility(android.view.View.VISIBLE);
         refreshing=false;
+    }
+    private static String friendlyModelError(Exception error) {
+        String raw = error == null || error.getMessage() == null ? "" : error.getMessage();
+        String[] known = {
+            "Model package exceeds 32 MiB",
+            "This model uses an unsupported rig",
+            "Package has no matching OoT model for this age",
+            "Choose a model entry from this multi-model package",
+            "unsupported rig",
+            "Only .pak and .zobj",
+            "Cannot open selected model",
+            "Game storage is unavailable"
+        };
+        for (String phrase : known) {
+            if (raw.contains(phrase)) {
+                return phrase + ". Your previous game setup is unchanged.";
+            }
+        }
+        return "Model import could not finish. Choose a supported OoT child/adult human model (.pak or .zobj). Your previous game setup is unchanged.";
     }
     private void leave() { if(busy)return; startActivity(new Intent(this,TriAevumActivity.class)); finish(); }
     @Override public void onBackPressed() { leave(); }

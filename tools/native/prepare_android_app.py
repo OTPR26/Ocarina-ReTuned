@@ -99,6 +99,8 @@ def add_randomizer_tools(assets, recipe=None):
                              'COPYING', 'NOTICE.md', 'UPSTREAM-LICENSE.md'):
                     replacements['project/tools/randomizer/' + name] = (source / name).read_bytes()
                 replacements['project/tools/native/rom_setup.py'] = (source.parent/'native/rom_setup.py').read_bytes()
+                replacements['project/tools/native/project_metadata.py'] = (source.parent/'native/project_metadata.py').read_bytes()
+                replacements['project/resources/version.json'] = (source.parents[1]/'resources/version.json').read_bytes()
             updated = stage / 'preparation-kit.zip'
             with zipfile.ZipFile(updated, 'w', compression=zipfile.ZIP_DEFLATED) as output:
                 for entry in original.infolist():
@@ -146,18 +148,19 @@ def prepare(engine, private_kit=None, preparation_native_stage=None, private_ran
     manifest.write_text(manifest.read_text().replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/ic_launcher_round"'))
     replace(manifest, 'android:allowBackup="false"',
             'android:allowBackup="false" android:icon="@mipmap/ic_launcher_round" android:roundIcon="@mipmap/ic_launcher_round"')
+    from project_metadata import app_build, app_version
     gradle = root / 'app/build.gradle.kts'
     replace(gradle, 'applicationId = "org.triaevum.android"',
             'applicationId = "io.github.otpr26.ocarinaretuned"')
+    version_name = app_version()
+    version_code = app_build()
     text = gradle.read_text()
-    for previous in ('0.1-intro-dev', '0.1.0-native-prototype', '0.1.0-preview', '0.1.2-preview', '0.1.3-preview', '0.1.4-preview', '0.2.0-preview', '0.5.0', '0.5.1-rc1', '0.5.5', '0.5.6', '0.5.7', '0.5.8', '0.5.9', '2.6.0', '0.6.1', '0.6.2', '0.6.3', '0.6.4', '0.6.5', '0.6.6', '0.6.7', '0.6.8', '0.6.9', '0.6.10', '0.7.0', '0.8.0', '0.8.1'):
-        text = text.replace('versionName = "' + previous + '"', 'versionName = "1.0.0"')
-    for previous in ('0.9.0', '0.9.1', '0.9.2', '0.9.3'):
-        text = text.replace('versionName = "' + previous + '"', 'versionName = "1.0.0"')
-    if 'versionName = "1.0.0"' not in text:
+    text, name_count = re.subn(r'versionName\s*=\s*"[^"]+"', f'versionName = "{version_name}"', text, count=1)
+    if name_count != 1:
         raise ValueError('Android version context changed')
-    text = re.sub(r'\bversionCode = [0-9]+\b', 'versionCode = 32', text)
-    if 'versionCode = 32' not in text: raise ValueError('Android version code context changed')
+    text, code_count = re.subn(r'\bversionCode\s*=\s*[0-9]+\b', f'versionCode = {version_code}', text, count=1)
+    if code_count != 1:
+        raise ValueError('Android version code context changed')
     gradle.write_text(text)
     shutil.copy2(Path(__file__).with_name('preparation_identity.py'), root/'preparation_identity.py')
     shutil.copy2(Path(__file__).with_name('android_runtime.py'), root/'android_runtime.py')
@@ -376,9 +379,6 @@ tasks.named("preBuild") { dependsOn("stampPreparationIdentity") }
     top = root/'build.gradle.kts'
     replace(top, 'plugins {', 'plugins {\n    id("com.chaquo.python") version "17.1.0" apply false')
     replace(gradle, 'plugins { id("com.android.application") }', 'plugins { id("com.android.application"); id("com.chaquo.python") }')
-    if 'chaquopy {' not in gradle.read_text():
-        gradle.write_text(gradle.read_text() + '\nchaquopy { defaultConfig { version = "3.12" } }\n')
-
     numpy_url = ('https://chaquo.com/pypi-upstream/numpy/'
         'numpy-2.3.2-1-cp313-cp313-android_24_arm64_v8a.whl'
         '#sha256=f7beb51f8d162c110ee8d4c9e275f490ce39dddba919643d949687bb4286bedd')
@@ -387,6 +387,8 @@ tasks.named("preBuild") { dependsOn("stampPreparationIdentity") }
     previous = 'chaquopy { defaultConfig { version = "3.12" } }'
     if previous in text:
         gradle.write_text(text.replace(previous, python_config))
+    elif 'chaquopy {' not in text:
+        gradle.write_text(text + '\n' + python_config + '\n')
     elif python_config not in text:
         raise ValueError('Android model-import dependency context changed')
 

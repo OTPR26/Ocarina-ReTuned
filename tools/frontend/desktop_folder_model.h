@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -34,6 +35,8 @@ struct Listing {
     std::vector<fs::path> directories;
     std::string error;
     bool truncated = false;
+    bool hasTextures = false;
+    bool hasArchives = false;
 };
 inline Listing List(const fs::path& path) {
     Listing result;
@@ -47,7 +50,15 @@ inline Listing List(const fs::path& path) {
     for (; entry != end; entry.increment(error)) {
         if (error) break;
         if (++visited > 4096) { result.truncated = true; break; }
-        if (IsDirectory(entry->path())) result.directories.push_back(entry->path());
+        if (IsDirectory(entry->path())) {
+            result.directories.push_back(entry->path());
+        } else {
+            auto ext = Text(entry->path().extension());
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            const auto name = Text(entry->path().filename());
+            if (ext == ".png" || ext == ".dds" || ext == ".ktx" || name == "pack.json") result.hasTextures = true;
+            else if (ext == ".zip" || ext == ".7z" || ext == ".rar") result.hasArchives = true;
+        }
     }
     if (error) result.error = "Unable to finish reading this folder: " + error.message();
     std::sort(result.directories.begin(), result.directories.end());

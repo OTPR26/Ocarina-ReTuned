@@ -24,7 +24,8 @@ inline bool DrawDesktopTexturePicker(std::string& selected) {
                               std::min(520.f, available.y * .9f)}, ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal("Texture folder", nullptr, ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::TextWrapped("Choose your extracted texture pack. Subfolders are included.");
-        ImGui::SetNextItemWidth(-70.f);
+        const float goWidth = ImGui::CalcTextSize("Go").x + ImGui::GetStyle().FramePadding.x * 2.f + ImGui::GetStyle().ItemSpacing.x;
+        ImGui::SetNextItemWidth(-goWidth);
         bool go = ImGui::InputText("##location", location, sizeof(location), ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
         go = ImGui::Button("Go") || go;
@@ -40,7 +41,8 @@ inline bool DrawDesktopTexturePicker(std::string& selected) {
         }
         if (!browser.listing.error.empty()) ImGui::TextWrapped("%s", browser.listing.error.c_str());
         if (browser.listing.truncated) ImGui::TextWrapped("Large folder: enter a path or choose a subfolder.");
-        ImGui::BeginChild("Folders", {0, -ImGui::GetFrameHeightWithSpacing() * 2.f}, true);
+        const float footerRows = 3.f;
+        ImGui::BeginChild("Folders", {0, -ImGui::GetFrameHeightWithSpacing() * footerRows}, true);
         fs::path enter;
         for (const auto& folder : browser.listing.directories) {
             ImGui::PushID(Text(folder).c_str());
@@ -49,6 +51,13 @@ inline bool DrawDesktopTexturePicker(std::string& selected) {
         }
         ImGui::EndChild();
         if (!enter.empty()) open(enter);
+        if (browser.listing.hasTextures) {
+            ImGui::TextDisabled("Textures or pack manifest detected in this folder.");
+        } else if (browser.listing.hasArchives && browser.listing.directories.empty()) {
+            ImGui::TextWrapped("This folder contains archive files (.zip). Extract the texture pack first.");
+        } else if (browser.listing.directories.empty() && browser.listing.error.empty()) {
+            ImGui::TextDisabled("No texture files or subfolders detected here.");
+        }
         ImGui::BeginDisabled(!browser.CanSelect());
         if (ImGui::Button("Select this folder")) {
             selected = Text(browser.directory);
@@ -57,7 +66,9 @@ inline bool DrawDesktopTexturePicker(std::string& selected) {
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        const bool cancelKey = !ImGui::IsAnyItemActive() &&
+            (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false));
+        if (ImGui::Button("Cancel") || cancelKey) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
     return changed;

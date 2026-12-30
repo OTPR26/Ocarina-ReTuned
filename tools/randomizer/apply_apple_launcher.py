@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 from apply_android_session import install_session_loader, patch
-from apply_host_services import BASE, apply
+from apply_host_services import BASE, apply, install_vertex_upload_guard
 from apply_private_launcher import install_session_continue
 
 
@@ -29,8 +29,9 @@ def install(engine, source):
     patch(setup, anchor, '  RetunedRandomizer::ActivateProofSeedIfPresent(process.Memory(), launch.A32ProcessManifestPath);\n' + anchor)
     patch(setup, '  if (hdFontsLoaded) {',
           '  if (std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT")) blockEntryHooks.push_back(kFileSelectUpdate);\n  if (hdFontsLoaded) {')
+    install_vertex_upload_guard(engine)
     patch(setup, '    RetunedFrontend::StartupVisible=launch.LoadStatePath.empty();',
-          '    RetunedFrontend::StartupVisible=launch.LoadStatePath.empty() && !std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT");')
+          '    RetunedFrontend::StartupVisible=launch.LoadStatePath.empty() && !std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT") && !std::getenv("RETUNED_RANDOMIZER_START_NORMAL");')
     patch(setup, '  InitContextForDemo(hostArgs);', '''  const bool retainedContext = Ship::Context::GetRawInstance() != nullptr;
   if (!retainedContext) InitContextForDemo(hostArgs);''')
     patch(setup, '  auto &api = *apiPointer;', '''  auto &api = *apiPointer;
@@ -92,9 +93,20 @@ def install(engine, source):
             auto next = RetunedRandomizer::AppleSessions.Take();
             if (result || !next) break;
             RetunedRandomizer::AppleHost.reset();
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
+            RetunedRandomizer::AppleRunDocuments.reset();
+#endif
             RetunedFrontend::RandomizerMenu = {};
-            SDL_setenv("RETUNED_RANDOMIZER_ACTIVE_SLOT", std::to_string(next->randomizerSlot).c_str(), 1);
-            SDL_setenv(next->newGame ? "RETUNED_RANDOMIZER_NEW_GAME" : "RETUNED_RANDOMIZER_CONTINUE", "1", 1);
+            unsetenv("RETUNED_RANDOMIZER_ACTIVE_SLOT");
+            unsetenv("RETUNED_RANDOMIZER_NEW_GAME");
+            unsetenv("RETUNED_RANDOMIZER_CONTINUE");
+            unsetenv("RETUNED_RANDOMIZER_START_NORMAL");
+            if (next->randomizerSlot >= 0) {
+                SDL_setenv("RETUNED_RANDOMIZER_ACTIVE_SLOT", std::to_string(next->randomizerSlot).c_str(), 1);
+                SDL_setenv(next->newGame ? "RETUNED_RANDOMIZER_NEW_GAME" : "RETUNED_RANDOMIZER_CONTINUE", "1", 1);
+            } else {
+                SDL_setenv("RETUNED_RANDOMIZER_START_NORMAL", "1", 1);
+            }
             RetunedFrontend::StartupVisible = false;
             RetunedFrontend::SetupVisible = false;
             arguments = std::move(next->arguments);

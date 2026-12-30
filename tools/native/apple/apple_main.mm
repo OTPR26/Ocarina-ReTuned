@@ -79,24 +79,73 @@ static int RunPreparedAppleGame() {
         }
         NSString* settings=[data stringByAppendingPathComponent:@"config/native-game.json"];
         NSData* existing=[NSData dataWithContentsOfFile:settings];
+        NSString* bundledTextures=BundledTexturePackPath(bundle);
 #if TARGET_OS_TV
+        const bool hadExistingSettings=(existing != nil);
         NSMutableDictionary* document=existing ?
             [NSJSONSerialization JSONObjectWithData:existing options:NSJSONReadingMutableContainers error:&error] : [NSMutableDictionary dictionary];
         if(![document isKindOfClass:NSMutableDictionary.class])return RetunedPresentAppleStartupIssue(RetunedAppleStartupStorageError);
         NSMutableDictionary* graphics=document[@"Graphics"];
         if(!graphics){graphics=[NSMutableDictionary dictionary];document[@"Graphics"]=graphics;}
         if(![graphics isKindOfClass:NSMutableDictionary.class])return RetunedPresentAppleStartupIssue(RetunedAppleStartupStorageError);
+        bool configChanged=false;
         const bool hasScale=[graphics[@"RenderScale"] isKindOfClass:NSNumber.class];
         const bool initialized=[NSUserDefaults.standardUserDefaults boolForKey:@"RetunedTV.ResolutionDefaults.v1"];
         if(!initialized || !hasScale) {
             // Migrate the old match-display default once; keep custom scales.
             if(RetunedTV::UseDefaultResolution(initialized,hasScale,[graphics[@"RenderScale"] doubleValue]))
                 graphics[@"RenderScale"]=@(defaultScale);
+            configChanged=true;
+            [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"RetunedTV.ResolutionDefaults.v1"];
+            [NSUserDefaults.standardUserDefaults synchronize];
+        }
+        if (bundledTextures) {
+            NSMutableDictionary* packs=graphics[@"TexturePacks"];
+            if (![packs isKindOfClass:NSMutableDictionary.class]) { packs=[NSMutableDictionary dictionary]; graphics[@"TexturePacks"]=packs; }
+            NSMutableDictionary* azahar=packs[@"Azahar"];
+            if (![azahar isKindOfClass:NSMutableDictionary.class]) { azahar=[NSMutableDictionary dictionary]; packs[@"Azahar"]=azahar; }
+            if (![azahar[@"LoadDirectory"] isEqual:bundledTextures]) {
+                azahar[@"LoadDirectory"]=bundledTextures;
+                configChanged=true;
+            }
+            if (!hadExistingSettings || ![azahar[@"LoadCustomTextures"] isKindOfClass:NSNumber.class]) {
+                azahar[@"LoadCustomTextures"]=@YES;
+                configChanged=true;
+            }
+            if (![graphics[@"SchemaVersion"] isKindOfClass:NSNumber.class]) {
+                graphics[@"SchemaVersion"]=@9;
+                configChanged=true;
+            }
+        }
+        if (configChanged) {
             NSData* updated=[NSJSONSerialization dataWithJSONObject:document options:0 error:&error];
             if(!updated || ![updated writeToFile:settings options:NSDataWritingAtomic error:&error])return RetunedPresentAppleStartupIssue(RetunedAppleStartupStorageError);
             existing=updated;
-            [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"RetunedTV.ResolutionDefaults.v1"];
-            [NSUserDefaults.standardUserDefaults synchronize];
+        }
+#else
+        if (bundledTextures && ![NSUserDefaults.standardUserDefaults dataForKey:@"RetunedTextureFolderBookmark"]) {
+            const bool hadExistingSettings=(existing != nil);
+            NSMutableDictionary* document=existing ?
+                [NSJSONSerialization JSONObjectWithData:existing options:NSJSONReadingMutableContainers error:&error] : [NSMutableDictionary dictionary];
+            if ([document isKindOfClass:NSMutableDictionary.class]) {
+                NSMutableDictionary* graphics=document[@"Graphics"];
+                if (![graphics isKindOfClass:NSMutableDictionary.class]) { graphics=[NSMutableDictionary dictionary]; document[@"Graphics"]=graphics; }
+                NSMutableDictionary* packs=graphics[@"TexturePacks"];
+                if (![packs isKindOfClass:NSMutableDictionary.class]) { packs=[NSMutableDictionary dictionary]; graphics[@"TexturePacks"]=packs; }
+                NSMutableDictionary* azahar=packs[@"Azahar"];
+                if (![azahar isKindOfClass:NSMutableDictionary.class]) { azahar=[NSMutableDictionary dictionary]; packs[@"Azahar"]=azahar; }
+                NSString* currentDir=[azahar[@"LoadDirectory"] isKindOfClass:NSString.class] ? azahar[@"LoadDirectory"] : @"";
+                if (!currentDir.length) {
+                    azahar[@"LoadDirectory"]=bundledTextures;
+                    if (!hadExistingSettings || ![azahar[@"LoadCustomTextures"] isKindOfClass:NSNumber.class])
+                        azahar[@"LoadCustomTextures"]=@YES;
+                    if (![graphics[@"SchemaVersion"] isKindOfClass:NSNumber.class])
+                        graphics[@"SchemaVersion"]=@9;
+                    NSData* updated=[NSJSONSerialization dataWithJSONObject:document options:0 error:&error];
+                    if (updated && [updated writeToFile:settings options:NSDataWritingAtomic error:&error])
+                        existing=updated;
+                }
+            }
         }
 #endif
         if (existing) {

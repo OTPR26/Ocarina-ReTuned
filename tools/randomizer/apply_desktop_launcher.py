@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 from apply_android_session import patch
-from apply_host_services import BASE, apply
+from apply_host_services import BASE, apply, install_vertex_upload_guard
 from apply_private_launcher import install_session_continue
 
 
@@ -31,6 +31,7 @@ def install(engine, source):
         patch(setup, anchor, '  RetunedRandomizer::' + call + '\n' + anchor)
     anchor = '  if (hdFontsLoaded) {'
     patch(setup, anchor, '  if (std::getenv("RETUNED_RANDOMIZER_ACTIVE_SLOT")) blockEntryHooks.push_back(kFileSelectUpdate);\n' + anchor)
+    install_vertex_upload_guard(engine)
     from apply_legacy_hud_anchor import install as install_anchor
     from apply_shoulder_glass import install as install_glass
     install_anchor(engine)

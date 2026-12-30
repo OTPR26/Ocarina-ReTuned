@@ -30,7 +30,7 @@ static ScreenRect DuoRect(CGRect r) {return {float(r.origin.x),float(r.origin.y)
 - (void)saveGame {if(GameSave.Visible())GameSave.Request();}
 - (void)refresh {
     const auto picture=DuoDisplay.Layout(self.superview.bounds.size.width,self.superview.bounds.size.height,ProbeGuestDualActive.load()).Lower;
-    self.hidden=!self.currentImage||!GameSave.Visible()||!ProbeGuestDualActive.load()||picture.Width<=0||picture.Height<=0;
+    self.hidden=!GameSave.Visible()||!ProbeGuestDualActive.load()||picture.Width<=0||picture.Height<=0;
     self.frame=CGRectMake(picture.X+picture.Width*8/320,picture.Y+picture.Height*64/240,
         picture.Width*40/320,picture.Height*34/240);
     self.titleLabel.font=[UIFont systemFontOfSize:self.bounds.size.height*.29 weight:UIFontWeightMedium];

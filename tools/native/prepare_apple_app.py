@@ -15,7 +15,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 
+from project_metadata import app_build, app_version, default_jobs
 from rom_setup import RomSetup, SetupError, load_kit
 from player_models.export import add_arguments as add_model_arguments, prepared_models
 
@@ -159,19 +161,68 @@ def embed_title(app, library, name, identifier, platform):
                     str(title / name)], check=True)
     (title / 'Info.plist').write_bytes(plistlib.dumps({
         'CFBundleIdentifier': identifier, 'CFBundleExecutable': name,
-        'CFBundleName': 'Ocarina ReTuned Game', 'CFBundlePackageType': 'FMWK', 'CFBundleVersion': '1',
-        'CFBundleShortVersionString': '0.1.0', 'MinimumOSVersion': '17.0',
+        'CFBundleName': 'Ocarina ReTuned Game', 'CFBundlePackageType': 'FMWK',
+        'CFBundleVersion': str(app_build()),
+        'CFBundleShortVersionString': app_version(), 'MinimumOSVersion': '17.0',
         'CFBundleSupportedPlatforms': ['iPhoneOS' if platform == 'ios' else 'AppleTVOS']}))
     return title / name
 
 
-def assemble(installation, template, platform, provisioning, identity, destination, controller_db,
-             *, randomizer_test=False, randomizer_installation=None, texture_pack=None):
-    installation, template, destination = map(Path, (installation, template, destination))
+def detect_bundled_defaults(script_path=None):
+    """Auto-detect --kit, --host, and --controller-db when run from Ocarina ReTuned.app."""
+    script = Path(script_path or __file__).resolve()
+    # Inside Ocarina ReTuned.app/Contents/Resources/setup/project/tools/native/prepare_apple_app.py
+    for parent in script.parents:
+        if parent.name == 'Contents' and (parent / 'Resources/setup/kit.json').is_file():
+            resources = parent / 'Resources'
+            kit = resources / 'setup/kit.json'
+            host = parent / 'MacOS/retuned-native'
+            controller_db = resources / 'gamecontrollerdb.txt'
+            return {
+                'kit': kit if kit.is_file() else None,
+                'host': host if host.is_file() else None,
+                'controller_db': controller_db if controller_db.is_file() else None,
+            }
+    return {'kit': None, 'host': None, 'controller_db': None}
+
+
+def resolve_template_app(template, scratch):
+    """Accept either an extracted Payload/OcarinaReTuned.app folder or an unsigned .ipa archive."""
+    template = Path(template)
+    if template.is_file() and template.suffix.lower() == '.ipa':
+        extract_dir = Path(scratch) / 'template-ipa'
+        extract_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(template) as archive:
+            for member in archive.infolist():
+                target = (extract_dir / member.filename).resolve()
+                if not target.is_relative_to(extract_dir.resolve()):
+                    raise ValueError('Unsigned IPA contains an unsafe path')
+            archive.extractall(extract_dir)
+        candidates = sorted((extract_dir / 'Payload').glob('*.app'))
+        if len(candidates) != 1 or not (candidates[0] / 'Info.plist').is_file():
+            raise ValueError('Unsigned IPA does not contain a valid Payload/*.app bundle')
+        return candidates[0]
+    if not template.is_dir() or not (template / 'Info.plist').is_file():
+        raise ValueError('Template must be an extracted OcarinaReTuned.app directory or an unsigned .ipa file')
+    return template
+
+
+def validate_inputs(template, platform, provisioning, identity, destination, controller_db,
+                    *, randomizer=False, randomizer_test=False, randomizer_installation=None,
+                    texture_pack=None, child_model=None, adult_model=None):
+    """Validate CLI, template, signing, texture, and model inputs before starting compilation."""
+    template, destination = Path(template), Path(destination)
     if destination.exists() or destination.is_symlink() or destination.suffix.lower() != '.ipa':
         raise ValueError('Choose a new .ipa output file')
     if (template / 'PrivateGame').exists() or (template / 'Frameworks/triaevum_title_aot.framework').exists():
         raise ValueError('Use a neutral Apple host template without private game data')
+    if not Path(controller_db).is_file():
+        raise ValueError('Controller database file not found: ' + str(controller_db))
+    if not Path(provisioning).is_file():
+        raise ValueError('Provisioning profile not found: ' + str(provisioning))
+    for label, model in (('child', child_model), ('adult', adult_model)):
+        if model is not None and not Path(model).is_file():
+            raise ValueError(f'The {label} player-model file was not found: {model}')
     if texture_pack is not None:
         texture_pack = Path(texture_pack)
         if (not texture_pack.is_dir() or texture_pack.is_symlink()
@@ -187,19 +238,32 @@ def assemble(installation, template, platform, provisioning, identity, destinati
         randomizer_installation = Path(randomizer_installation)
         randomizer_library = randomizer_installation / 'triaevum_title_aot.dylib'
         check_apple_module(randomizer_library, platform)
-    if randomizer_installation and not (template / 'randomizer-launcher-v1').is_file():
+    if (randomizer or randomizer_installation) and not (template / 'randomizer-launcher-v1').is_file():
         raise ValueError('The Apple host template does not support both game modes')
     if randomizer_test and info['CFBundleIdentifier'] != 'io.github.otpr26.ocarinaretuned.randomizer-test':
         raise ValueError('Use the isolated Randomizer test host')
     profile = plistlib.loads(subprocess.check_output(['security', 'cms', '-D', '-i', str(provisioning)]))
     entitlements = signing_entitlements(profile, info['CFBundleIdentifier'], platform)
-    if platform == 'tvos' and not entitlements.get(INCREASED_MEMORY_LIMIT):
-        print('The tvOS profile does not authorize Increased Memory Limit; using the standard memory budget.',
-              file=sys.stderr)
     identities = output('security', 'find-identity', '-v', '-p', 'codesigning')
     allowed = {hashlib.sha1(cert).hexdigest().upper() for cert in profile['DeveloperCertificates']}
     if identity.upper() not in allowed or identity.upper() not in identities:
         raise ValueError('Choose an installed signing identity permitted by the profile')
+    return info, entitlements
+
+
+def assemble(installation, template, platform, provisioning, identity, destination, controller_db,
+             *, randomizer_test=False, randomizer_installation=None, texture_pack=None):
+    installation, template, destination = map(Path, (installation, template, destination))
+    info, entitlements = validate_inputs(
+        template, platform, provisioning, identity, destination, controller_db,
+        randomizer_test=randomizer_test, randomizer_installation=randomizer_installation,
+        texture_pack=texture_pack)
+    if randomizer_installation:
+        randomizer_installation = Path(randomizer_installation)
+        randomizer_library = randomizer_installation / 'triaevum_title_aot.dylib'
+    if platform == 'tvos' and not entitlements.get(INCREASED_MEMORY_LIMIT):
+        print('The tvOS profile does not authorize Increased Memory Limit; using the standard memory budget.',
+              file=sys.stderr)
     library = installation / 'triaevum_title_aot.dylib'
     check_apple_module(library, platform)
     manifest, launch = private_documents(installation, randomizer_test)
@@ -263,13 +327,21 @@ def assemble(installation, template, platform, provisioning, identity, destinati
 
 
 def main():
+    defaults = detect_bundled_defaults()
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('kit', 'rom', 'data-root', 'template', 'provisioning', 'output', 'controller-db'):
+    for name in ('rom', 'data-root', 'template', 'provisioning', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)
-    parser.add_argument('--host', type=Path, help='Mac neutral host for native ABI checks')
+    parser.add_argument('--kit', type=Path, default=defaults['kit'],
+                        help='Preparation kit.json (auto-detected inside Ocarina ReTuned.app)')
+    parser.add_argument('--controller-db', type=Path, default=defaults['controller_db'],
+                        help='gamecontrollerdb.txt (auto-detected inside Ocarina ReTuned.app)')
+    parser.add_argument('--host', type=Path, default=defaults['host'],
+                        help='Mac neutral host for native ABI checks (auto-detected inside Ocarina ReTuned.app)')
     parser.add_argument('--platform', choices=('ios', 'tvos'), required=True)
     parser.add_argument('--identity', required=True, help='Installed signing certificate SHA-1, not a password')
-    parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--jobs', type=int, default=default_jobs())
+    parser.add_argument('--json-progress', action='store_true',
+                        help='Emit raw JSON progress events instead of human-readable status lines')
     parser.add_argument('--texture-pack', type=Path,
                         help='Bundle a user-provided texture pack in the private signed app')
     mode = parser.add_mutually_exclusive_group()
@@ -279,36 +351,55 @@ def main():
     args = parser.parse_args()
     if sys.platform != 'darwin':
         parser.error('Apple device preparation requires macOS and Xcode')
-    setup = AppleRomSetup(apple_platform=args.platform, **load_kit(args.kit, args.host),
-        jobs=args.jobs, progress=lambda event: print(json.dumps(event), flush=True))
-    if args.randomizer and not (args.template/'randomizer-launcher-v1').is_file():
-        parser.error('Choose a host with Randomizer launcher support')
-    installation = setup.prepare(args.rom, args.data_root)
-    with prepared_models(installation, child=args.child_model, adult=args.adult_model) as exported, tempfile.TemporaryDirectory(dir=args.data_root) as temporary:
-        if args.randomizer:
-            sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'randomizer'))
-            from prepare_rom import build_title
-            from stage_runtime import stage_runtime
-            kit = args.kit.resolve()
-            headers = kit.parent/json.loads(kit.read_text())['json_include']
-            work = Path(temporary)
-            result = build_title(args.rom, kit, setup, args.platform+'-arm64', work,
-                                 dict(json_headers=headers))
-            staged = stage_runtime(result['manifest'], result['module'], work/'runtime-store')
-            manifest_path = Path(staged['manifest'])
-            manifest = json.loads(manifest_path.read_text())
-            alternate = work/'alternate'
-            alternate.mkdir()
-            for key, name in [('code_bin_path','code.bin'), ('romfs_image_path','romfs.bin'),
-                              ('exheader_path','exheader.bin')]:
-                os.link(manifest_path.parent/manifest['source'][key], alternate/name)
-            os.link(staged['module'], alternate/'triaevum_title_aot.dylib')
-            shutil.copyfile(manifest_path, alternate/'process-manifest.json')
-            shutil.copyfile(manifest_path.parent/'seed.json', alternate/'seed.json')
-            args.randomizer_installation = alternate
-        receipt = assemble(exported, args.template, args.platform, args.provisioning,
-            args.identity, args.output, args.controller_db, randomizer_installation=args.randomizer_installation,
-            texture_pack=args.texture_pack)
+    for flag, value in (('--kit', args.kit), ('--controller-db', args.controller_db)):
+        if value is None:
+            parser.error(f'{flag} is required when running outside Ocarina ReTuned.app')
+    args.data_root.mkdir(parents=True, exist_ok=True)
+    def report_progress(event):
+        if args.json_progress:
+            print(json.dumps(event), flush=True)
+        else:
+            stage = event.get('stage', '')
+            msg = event.get('message', '')
+            print(f'[{stage}] {msg}' if stage else msg, flush=True)
+    with tempfile.TemporaryDirectory(prefix='retuned-apple-prep-', dir=args.data_root) as prep_temp:
+        template_app = resolve_template_app(args.template, prep_temp)
+        # Validate all CLI, template, signing, texture, and model inputs BEFORE multi-minute compilation.
+        validate_inputs(
+            template_app, args.platform, args.provisioning, args.identity,
+            args.output, args.controller_db,
+            randomizer=args.randomizer,
+            randomizer_installation=args.randomizer_installation,
+            texture_pack=args.texture_pack,
+            child_model=args.child_model, adult_model=args.adult_model)
+        setup = AppleRomSetup(apple_platform=args.platform, **load_kit(args.kit, args.host),
+            jobs=args.jobs, progress=report_progress)
+        installation = setup.prepare(args.rom, args.data_root)
+        with prepared_models(installation, child=args.child_model, adult=args.adult_model) as exported, tempfile.TemporaryDirectory(dir=args.data_root) as temporary:
+            if args.randomizer:
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'randomizer'))
+                from prepare_rom import build_title
+                from stage_runtime import stage_runtime
+                kit = args.kit.resolve()
+                headers = kit.parent/json.loads(kit.read_text())['json_include']
+                work = Path(temporary)
+                result = build_title(args.rom, kit, setup, args.platform+'-arm64', work,
+                                     dict(json_headers=headers))
+                staged = stage_runtime(result['manifest'], result['module'], work/'runtime-store')
+                manifest_path = Path(staged['manifest'])
+                manifest = json.loads(manifest_path.read_text())
+                alternate = work/'alternate'
+                alternate.mkdir()
+                for key, name in [('code_bin_path','code.bin'), ('romfs_image_path','romfs.bin'),
+                                  ('exheader_path','exheader.bin')]:
+                    os.link(manifest_path.parent/manifest['source'][key], alternate/name)
+                os.link(staged['module'], alternate/'triaevum_title_aot.dylib')
+                shutil.copyfile(manifest_path, alternate/'process-manifest.json')
+                shutil.copyfile(manifest_path.parent/'seed.json', alternate/'seed.json')
+                args.randomizer_installation = alternate
+            receipt = assemble(exported, template_app, args.platform, args.provisioning,
+                args.identity, args.output, args.controller_db, randomizer_installation=args.randomizer_installation,
+                texture_pack=args.texture_pack)
     args.output.with_suffix('.receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print('Private IPA created locally. Keep it private; no upload or installation was performed.')
 

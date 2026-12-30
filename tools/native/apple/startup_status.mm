@@ -66,31 +66,36 @@
     [stack addArrangedSubview:message];
     if (self.issue == RetunedAppleStartupRuntimeError) {
         title.text=@"The app closed unexpectedly.";
-        message.text=@"Restart Ocarina ReTuned to try again.";
+        message.text=@"Restart Ocarina ReTuned to try again. Include your device, OS version, signing tool, and whether Mac preparation completed when reporting this problem.";
         UIButton* report=[UIButton buttonWithType:UIButtonTypeSystem];
-        [report setTitle:@"View error report" forState:UIControlStateNormal];
+        UIButtonConfiguration* reportStyle=[UIButtonConfiguration filledButtonConfiguration];
+        reportStyle.title=@"View error report";
+        reportStyle.baseBackgroundColor=[UIColor colorWithRed:.12 green:.38 blue:.28 alpha:1];
+        reportStyle.baseForegroundColor=UIColor.whiteColor;
+        report.configuration=reportStyle;
+        [report.heightAnchor constraintGreaterThanOrEqualToConstant:buttonHeight].active=YES;
         [report addTarget:self action:@selector(showErrorReport) forControlEvents:UIControlEventPrimaryActionTriggered];
         [stack addArrangedSubview:report];
         self.stepsButton=report;
-        return;
-    }
-    self.stepsButton=[UIButton buttonWithType:UIButtonTypeSystem];
-    UIButtonConfiguration* style=[UIButtonConfiguration filledButtonConfiguration];style.title=@"Setup instructions";
-    style.baseBackgroundColor=[UIColor colorWithRed:.12 green:.38 blue:.28 alpha:1];style.baseForegroundColor=UIColor.whiteColor;
-    self.stepsButton.configuration=style;self.stepsButton.accessibilityIdentifier=@"setup-instructions";
-    [self.stepsButton.heightAnchor constraintGreaterThanOrEqualToConstant:buttonHeight].active=YES;
-    [self.stepsButton addTarget:self action:@selector(toggleInstructions) forControlEvents:UIControlEventPrimaryActionTriggered];
-    [stack addArrangedSubview:self.stepsButton];
+    } else {
+        self.stepsButton=[UIButton buttonWithType:UIButtonTypeSystem];
+        UIButtonConfiguration* style=[UIButtonConfiguration filledButtonConfiguration];style.title=@"Setup instructions";
+        style.baseBackgroundColor=[UIColor colorWithRed:.12 green:.38 blue:.28 alpha:1];style.baseForegroundColor=UIColor.whiteColor;
+        self.stepsButton.configuration=style;self.stepsButton.accessibilityIdentifier=@"setup-instructions";
+        [self.stepsButton.heightAnchor constraintGreaterThanOrEqualToConstant:buttonHeight].active=YES;
+        [self.stepsButton addTarget:self action:@selector(toggleInstructions) forControlEvents:UIControlEventPrimaryActionTriggered];
+        [stack addArrangedSubview:self.stepsButton];
 #if TARGET_OS_TV
-    self.steps=[UITextView new];self.steps.selectable=YES;
-    self.steps.backgroundColor=UIColor.clearColor;self.steps.textContainerInset=UIEdgeInsetsZero;
-    [self.steps.heightAnchor constraintEqualToConstant:300].active=YES;
+        self.steps=[UITextView new];self.steps.selectable=YES;
+        self.steps.backgroundColor=UIColor.clearColor;self.steps.textContainerInset=UIEdgeInsetsZero;
+        [self.steps.heightAnchor constraintEqualToConstant:300].active=YES;
 #else
-    self.steps=[UILabel new];self.steps.numberOfLines=0;
+        self.steps=[UILabel new];self.steps.numberOfLines=0;
 #endif
-    self.steps.textColor=UIColor.whiteColor;self.steps.font=[UIFont systemFontOfSize:bodySize];
-    self.steps.text=@"1. On a Mac, download the Mac Preview and the unsigned IPA for your device.\n\n2. Follow the Apple preparation guide using your supported decrypted ROM and your own signing profile. The tool is prepare_apple_app.py in the Mac app’s preparation toolkit.\n\n3. Sign and install the prepared IPA, including its embedded frameworks. Keep the same app identity to preserve existing saves.\n\nThe prepared IPA contains your game data. Keep it private.\n\nGuide: github.com/OTPR26/Ocarina-ReTuned → documentation → Apple setup";
-    self.steps.accessibilityIdentifier=@"setup-steps";self.steps.hidden=YES;[stack addArrangedSubview:self.steps];
+        self.steps.textColor=UIColor.whiteColor;self.steps.font=[UIFont systemFontOfSize:bodySize];
+        self.steps.text=@"1. On a Mac, download the Mac release and the unsigned IPA for your device.\n\n2. Follow the Apple preparation guide using your supported decrypted ROM and your own signing profile. The tool is prepare_apple_app.py in the Mac app’s preparation toolkit.\n\n3. Sign and install the prepared IPA, including its embedded frameworks. Keep the same app identity to preserve existing saves.\n\nThe prepared IPA contains your game data. Keep it private.\n\nGuide: github.com/OTPR26/Ocarina-ReTuned → documentation → Apple setup";
+        self.steps.accessibilityIdentifier=@"setup-steps";self.steps.hidden=YES;[stack addArrangedSubview:self.steps];
+    }
     UILabel* code=[UILabel new];code.numberOfLines=0;code.font=[UIFont monospacedSystemFontOfSize:bodySize-3 weight:UIFontWeightRegular];
     code.textColor=UIColor.lightGrayColor;code.text=[NSString stringWithFormat:@"Startup code: APPLE-%ld",(long)self.issue];[stack addArrangedSubview:code];
 }
@@ -98,15 +103,72 @@
     const auto report=RetunedFrontend::StartupReport::Report();
     NSString* details=report.empty()?@"The game could not start. See the local runtime logs.":
         [[NSString alloc] initWithBytes:report.data() length:report.size() encoding:NSUTF8StringEncoding];
-    UIAlertController* alert=[UIAlertController alertControllerWithTitle:@"Error report"
-        message:details preferredStyle:UIAlertControllerStyleAlert];
-#if !TARGET_OS_TV
-    [alert addAction:[UIAlertAction actionWithTitle:@"Copy" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-        UIPasteboard.generalPasteboard.string=details;
-    }]];
+    UIViewController* modal=[UIViewController new];
+    modal.view.backgroundColor=[UIColor colorWithRed:.05 green:.08 blue:.10 alpha:1];
+#if TARGET_OS_TV
+    modal.modalPresentationStyle=UIModalPresentationFullScreen;
+#else
+    modal.modalPresentationStyle=UIModalPresentationPageSheet;
 #endif
-    [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    UIStackView* root=[UIStackView new];
+    root.axis=UILayoutConstraintAxisVertical;root.spacing=12;
+    root.translatesAutoresizingMaskIntoConstraints=NO;
+    [modal.view addSubview:root];
+    UILabel* header=[UILabel new];header.text=@"Error report";
+    header.textColor=UIColor.whiteColor;
+#if TARGET_OS_TV
+    header.font=[UIFont systemFontOfSize:36 weight:UIFontWeightBold];
+#else
+    header.font=[UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+#endif
+    [root addArrangedSubview:header];
+    UITextView* textView=[UITextView new];
+    textView.text=details;
+    textView.backgroundColor=[UIColor colorWithWhite:.10 alpha:1];
+    textView.textColor=UIColor.whiteColor;
+    textView.font=[UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
+    textView.layer.cornerRadius=8;
+#if TARGET_OS_TV
+    textView.selectable=YES;textView.panGestureRecognizer.allowedTouchTypes=@[@(UITouchTypeIndirect)];
+#else
+    textView.editable=NO;textView.selectable=YES;
+#endif
+    [root addArrangedSubview:textView];
+    UIStackView* buttons=[UIStackView new];
+    buttons.axis=UILayoutConstraintAxisHorizontal;buttons.spacing=12;buttons.distribution=UIStackViewDistributionFillEqually;
+#if !TARGET_OS_TV
+    UIButton* copyButton=[UIButton buttonWithType:UIButtonTypeSystem];
+    [copyButton setTitle:@"Copy" forState:UIControlStateNormal];
+    [copyButton addAction:[UIAction actionWithHandler:^(UIAction* action){
+        UIPasteboard.generalPasteboard.string=details;
+    }] forControlEvents:UIControlEventPrimaryActionTriggered];
+    [buttons addArrangedSubview:copyButton];
+    UIButton* shareButton=[UIButton buttonWithType:UIButtonTypeSystem];
+    [shareButton setTitle:@"Share" forState:UIControlStateNormal];
+    __weak UIViewController* weakModal=modal;
+    [shareButton addAction:[UIAction actionWithHandler:^(UIAction* action){
+        UIActivityViewController* share=[[UIActivityViewController alloc] initWithActivityItems:@[details] applicationActivities:nil];
+        share.popoverPresentationController.sourceView=shareButton;
+        [weakModal presentViewController:share animated:YES completion:nil];
+    }] forControlEvents:UIControlEventPrimaryActionTriggered];
+    [buttons addArrangedSubview:shareButton];
+#endif
+    UIButton* closeButton=[UIButton buttonWithType:UIButtonTypeSystem];
+    [closeButton setTitle:@"Close" forState:UIControlStateNormal];
+    __weak UIViewController* weakClose=modal;
+    [closeButton addAction:[UIAction actionWithHandler:^(UIAction* action){
+        [weakClose dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventPrimaryActionTriggered];
+    [buttons addArrangedSubview:closeButton];
+    [root addArrangedSubview:buttons];
+    UILayoutGuide* safe=modal.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [root.topAnchor constraintEqualToAnchor:safe.topAnchor constant:20],
+        [root.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-20],
+        [root.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+        [root.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+    ]];
+    [self presentViewController:modal animated:YES completion:nil];
 }
 - (void)toggleInstructions {
     self.steps.hidden=!self.steps.hidden;

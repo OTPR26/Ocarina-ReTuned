@@ -183,6 +183,11 @@ int main() {
         Check(launcher.Continue(1));Check(Finish(launcher).has_value());
         Check(launcher.Import(2,"broken"));Check(!Finish(launcher));
         Check(launcher.Slots()[2].status==RunStatus::Empty);
+        Check(launcher.Delete(1));
+        Check(launcher.Slots()[1].status==RunStatus::Empty);
+        Check(!launcher.Delete(1));
+        Check(launcher.Import(1,exported));
+        Check(Finish(launcher).has_value());
         bool startup = false, launched = false;
         RetunedFrontend::RandomizerMenuState menu;
         {

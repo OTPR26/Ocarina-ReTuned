@@ -9,7 +9,7 @@ on:
       randomizer:
         description: Include Randomizer in the Linux candidate
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -35,8 +35,8 @@ jobs:
         id: linux_cache
         with:
           path: ~/.cache/ccache
-          key: retuned-linux-${{ inputs.platform == 'linux-arm64' && 'arm64' || 'x64' }}-v1-${{ github.sha }}
-          restore-keys: retuned-linux-${{ inputs.platform == 'linux-arm64' && 'arm64' || 'x64' }}-v1-
+          key: retuned-linux-${{ inputs.platform == 'linux-arm64' && 'arm64' || 'x64' }}-v2-${{ hashFiles('tools/native/**', 'tools/frontend/**', 'tools/reframed/**', 'tools/randomizer/**') }}
+          restore-keys: retuned-linux-${{ inputs.platform == 'linux-arm64' && 'arm64' || 'x64' }}-v2-
       - name: Install build dependencies
         run: |
           curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/llvm-archive-keyring.gpg >/dev/null
@@ -62,7 +62,10 @@ jobs:
           python3 tools/native/apply_audio_port.py engine
           python3 tools/frontend/apply_frontend_port.py engine
           cmake -S tests/spirv_pack_scope -B build/spirv-scope -DRUNTIME_SOURCE="$GITHUB_WORKSPACE/engine"
-          PYTHONPATH=src python3 -m unittest discover -s tests -v
+          RETUNED_RUNTIME_ROOT="$GITHUB_WORKSPACE/engine" PYTHONPATH=src python3 -m unittest discover -s tests -v
+          PYTHONPATH=src python3 -m unittest discover -s tests/switch -v
+          PYTHONPATH=src python3 -m unittest discover -s tools/randomizer -v
+          python3 tools/reframed/check_overlay_sync.py
           g++-14 -std=c++20 -fsanitize=address,undefined tests/texture_memory.cpp -o texture-memory-test
           ./texture-memory-test
       - name: Apply Randomizer launcher
@@ -103,7 +106,7 @@ jobs:
         if: always() && steps.linux_cache.outputs.cache-hit != 'true'
         with:
           path: ~/.cache/ccache
-          key: retuned-linux-${{ inputs.platform == 'linux-arm64' && 'arm64' || 'x64' }}-v1-${{ github.sha }}
+          key: ${{ steps.linux_cache.outputs.cache-primary-key }}
       - name: Stage neutral preview
         run: python3 tools/native/stage_desktop_host.py --platform linux --engine engine --build build/runtime --output artifacts
       - uses: actions/upload-artifact@v7
@@ -139,8 +142,8 @@ jobs:
         id: vcpkg_cache
         with:
           path: vcpkg-cache
-          key: retuned-windows-x64-v1-${{ github.sha }}
-          restore-keys: retuned-windows-x64-v1-
+          key: retuned-windows-x64-v2-${{ hashFiles('tools/native/windows-triplets/**', 'tools/native/windows-cross-ports/**', 'resources/version.json') }}
+          restore-keys: retuned-windows-x64-v2-
       - name: Install Vulkan build SDK
         shell: pwsh
         run: |
@@ -215,4 +218,4 @@ jobs:
         if: always() && steps.vcpkg_cache.outputs.cache-hit != 'true'
         with:
           path: vcpkg-cache
-          key: retuned-windows-x64-v1-${{ github.sha }}
+          key: ${{ steps.vcpkg_cache.outputs.cache-primary-key }}

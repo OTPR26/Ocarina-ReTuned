@@ -11,10 +11,26 @@ import tempfile
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from project_metadata import app_version, default_jobs
 from rom_setup import RomSetup, SetupError, digest, load_kit
 from player_models.export import add_arguments as add_model_arguments, prepared_models
 
 ROOT = Path(__file__).resolve().parent
+
+
+def initial_graphics_config(custom_textures=False):
+    return {
+        'Graphics': {
+            'SchemaVersion': 9,
+            'FrameRate': {'Mode': 'Original30'},
+            'TexturePacks': {
+                'Azahar': {
+                    'LoadCustomTextures': bool(custom_textures),
+                    'LoadDirectory': 'sdmc:/switch/oot3dre/textures',
+                },
+            },
+        },
+    }
 
 
 def checked_file(root, relative):
@@ -34,7 +50,7 @@ def load_link_inputs(root, sdk):
             raise SetupError('Switch link component checksum mismatch')
     for name, expected in document['sdk_files'].items():
         if digest(checked_file(sdk, name)) != expected:
-            raise SetupError('The Switch SDK libraries do not match this Preview')
+            raise SetupError('The Switch SDK libraries do not match this release')
     return document
 
 
@@ -70,7 +86,7 @@ class SwitchSetup(RomSetup):
             raise SetupError('Use a Switch SDK path without spaces')
         version = subprocess.check_output([str(self.host), '-dumpfullversion'], env=self.environment, text=True).strip()
         if version != '16.1.0':
-            raise SetupError('This Preview requires devkitA64 GCC 16.1.0')
+            raise SetupError('This release requires devkitA64 GCC 16.1.0')
         self.link_recipe = load_link_inputs(self.link_kit, self.sdk)
         for relative in ('cmake/Switch.cmake', 'tools/bin/elf2nro' + self.suffix, 'tools/bin/nacptool' + self.suffix):
             checked_file(self.sdk, relative)
@@ -125,7 +141,7 @@ class SwitchSetup(RomSetup):
                 title, binary)])
         nacp = work / 'OcarinaReTuned.nacp'
         self.run([self.sdk / ('tools/bin/nacptool' + self.suffix), '--create',
-            'Ocarina ReTuned', 'OTPR26', '1.0.0', nacp])
+            'Ocarina ReTuned', 'OTPR26', app_version(), nacp])
         nro = work / 'Ocarina-ReTuned.nro'
         self.run([self.sdk / ('tools/bin/elf2nro' + self.suffix), binary, nro,
             '--nacp=' + str(nacp), '--icon=' + str(self.link_kit / 'icon.jpg')])
@@ -144,8 +160,7 @@ class SwitchSetup(RomSetup):
         (game / 'oot3d_native_process_manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
         shutil.copyfile(self.link_kit / 'resources.o2r', install / 'resources.o2r')
         shutil.copyfile(self.link_kit / 'controls.json', install / 'config/oot3d_controls.json')
-        config = {'Graphics': {'FrameRate': {'Mode': 'Original30'}, 'TexturePacks': {'Azahar': {
-            'LoadCustomTextures': bool(textures), 'LoadDirectory': 'sdmc:/switch/oot3dre/textures'}}}}
+        config = initial_graphics_config(bool(textures))
         if textures:
             if not textures.is_dir() or any(p.is_symlink() for p in textures.rglob('*')):
                 raise SetupError('Choose an extracted mobile texture pack without symbolic links')
@@ -172,6 +187,34 @@ class SwitchSetup(RomSetup):
 
 
 
+def validate_switch_inputs(args):
+    """Validate optional Switch inputs (models, NumPy, textures, NSP, randomizer) before compiling."""
+    if args.work_dir.exists() or args.output.exists():
+        raise SetupError('Choose new work and output folders to preserve existing game files')
+    if bool(args.nsp_packer) != bool(args.nsp_keys):
+        raise SetupError('--nsp-packer and --nsp-keys must be supplied together')
+    if args.nsp_packer and (not args.nsp_packer.is_file() or not args.nsp_keys.is_file()):
+        raise SetupError('The specified --nsp-packer or --nsp-keys file does not exist')
+    if args.mobile_textures is not None:
+        if not args.mobile_textures.is_dir() or any(p.is_symlink() for p in args.mobile_textures.rglob('*')):
+            raise SetupError('Choose an extracted mobile texture pack without symbolic links')
+    if args.child_model is not None or args.adult_model is not None:
+        for label, path in (('child', args.child_model), ('adult', args.adult_model)):
+            if path is not None and not path.is_file():
+                raise SetupError(f'The {label} player-model file was not found: {path}')
+        try:
+            import numpy  # noqa: F401
+        except ImportError as error:
+            raise SetupError('NumPy is required to convert player models (python3 -m pip install numpy==2.3.2).') from error
+    if args.randomizer_prepared is not None:
+        if not args.randomizer_prepared.is_file():
+            raise SetupError('The --randomizer-prepared file was not found')
+        record = json.loads(args.randomizer_prepared.read_text())
+        archive = args.randomizer_prepared.parent / record['module']
+        if archive.name != 'libretuned_switch_title.a' or not archive.is_file():
+            raise SetupError('Choose a prepared Switch Randomizer runtime')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('kit', 'sdk', 'rom', 'work-dir', 'output'):
@@ -180,15 +223,12 @@ def main():
     mode.add_argument('--randomizer', action='store_true', help='Prepare normal and randomized gameplay from your ROM')
     mode.add_argument('--randomizer-prepared', type=Path, help='Locally prepared switch-arm64 Randomizer result JSON')
     parser.add_argument('--mobile-textures', type=Path)
-    parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--jobs', type=int, default=default_jobs())
     add_model_arguments(parser)
     parser.add_argument('--nsp-packer', type=Path, help='Local hacBrewPack executable for optional private NSP creation')
     parser.add_argument('--nsp-keys', type=Path, help='Your own local keys; never copied into the prepared output')
     args = parser.parse_args()
-    if args.work_dir.exists() or args.output.exists():
-        parser.error('Choose new work and output folders to preserve existing game files')
-    if bool(args.nsp_packer) != bool(args.nsp_keys):
-        parser.error('--nsp-packer and --nsp-keys must be supplied together')
+    validate_switch_inputs(args)
     kit = args.kit.resolve()
     options = load_kit(kit, host=args.sdk / 'devkitA64/bin/aarch64-none-elf-g++')
     options.pop('host')

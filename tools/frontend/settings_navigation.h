@@ -12,7 +12,8 @@ struct SettingsNavigation {
     ImGuiID SelectedCategory=0;
     Pane LastPane=Pane::Categories;
     bool Enabled=false,FocusCategories=false,FocusPage=false,Close=false;
-    bool HadPopup=false,HadEditor=false;
+    bool HadPopup=false,HadEditor=false,PendingLeftCheck=false;
+    ImGuiID LeftOriginId=0;
     int LastFrame=-2;
     bool Within(ImGuiWindow* window,ImGuiWindow* parent) const {
         return window && parent && (window==parent || ImGui::IsWindowChildOf(window,parent,true,true));
@@ -21,13 +22,21 @@ struct SettingsNavigation {
         auto& context=*ImGui::GetCurrentContext();
         Enabled=television || context.NavInputSource==ImGuiInputSource_Gamepad;
         FocusCategories=false;FocusPage=false;Close=false;
-        if(!Enabled)return;
-        if(LastFrame+1!=context.FrameCount){FocusCategories=true;LastPane=Pane::Categories;HadPopup=false;HadEditor=false;}
+        if(!Enabled){PendingLeftCheck=false;return;}
+        if(LastFrame+1!=context.FrameCount){FocusCategories=true;LastPane=Pane::Categories;HadPopup=false;HadEditor=false;PendingLeftCheck=false;}
         LastFrame=context.FrameCount;
         if(Within(context.NavWindow,Categories))LastPane=Pane::Categories;
         else if(Within(context.NavWindow,Page))LastPane=Pane::Page;
         const bool blocked=HadPopup || HadEditor || ImGui::IsAnyItemActive() ||
             ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel);
+        if(PendingLeftCheck) {
+            PendingLeftCheck=false;
+            if(!blocked && LastPane==Pane::Page && context.NavId==LeftOriginId) {
+                FocusCategories=true;
+                ImGui::NavMoveRequestCancel();
+                return;
+            }
+        }
         const bool back=ImGui::IsKeyPressed(ImGuiKey_Escape,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false);
         if(blocked)return; // Dear ImGui cancels the current edit or popup first.
         if(back) {
@@ -36,7 +45,10 @@ struct SettingsNavigation {
             ImGui::NavMoveRequestCancel();
         } else if(LastPane==Pane::Page &&
             (ImGui::IsKeyPressed(ImGuiKey_LeftArrow,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft,false))) {
-            FocusCategories=true;ImGui::NavMoveRequestCancel();
+            // Let ImGui move horizontally to a leftward control on the same row first;
+            // only return to Categories on the next frame if focus could not move left.
+            PendingLeftCheck=true;
+            LeftOriginId=context.NavId;
         } else if(LastPane==Pane::Categories &&
             (ImGui::IsKeyPressed(ImGuiKey_RightArrow,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight,false))) {
             FocusPage=true;ImGui::NavMoveRequestCancel();

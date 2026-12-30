@@ -13,7 +13,7 @@
 - (instancetype)initWithOwner:(RetunedTouchOverlay*)owner {
     if(!(self=[super initWithFrame:owner.bounds]))return nil;
     self.owner=owner;self.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    self.backgroundColor=[UIColor colorWithRed:.03 green:.035 blue:.06 alpha:.95];
+    self.backgroundColor=[UIColor colorWithRed:.03 green:.035 blue:.06 alpha:.58];
     self.accessibilityLabel=@"Touch layout editor";
     self.handles=[NSMutableDictionary dictionary];
     for(NSString* key in [owner placementControls]) {
@@ -56,15 +56,15 @@
         handle.layer.borderColor=(selected?UIColor.systemYellowColor:UIColor.whiteColor).CGColor;
         handle.text=selected?[NSString stringWithFormat:@"%@\n%.0f%%",key,[self.owner sizeForControl:key]*100]:key;
     }
-    CGFloat width=82*scale,gap=8*scale,x=(self.bounds.size.width-3*width-2*gap)/2,y=self.safeAreaInsets.top+12;
+    CGFloat width=MAX(82*scale,76.0),buttonHeight=MAX(34*scale,44.0),gap=8*scale,x=(self.bounds.size.width-3*width-2*gap)/2,y=self.safeAreaInsets.top+12;
     for(unsigned i=0;i<self.actions.count;++i) {
-        UIButton* button=self.actions[i];button.frame=CGRectMake(x+i*(width+gap),y,width,34*scale);
+        UIButton* button=self.actions[i];button.frame=CGRectMake(x+i*(width+gap),y,width,buttonHeight);
         button.titleLabel.font=[UIFont systemFontOfSize:15*scale weight:UIFontWeightSemibold];
         [self bringSubviewToFront:button];
     }
     self.instruction.text=self.owner.dualLayout?@"Dual-screen · Drag to move · Pinch to resize":@"Single-screen · Drag to move · Pinch to resize";
     self.instruction.font=[UIFont systemFontOfSize:12*scale];
-    self.instruction.frame=CGRectMake(x,y+38*scale,3*width+2*gap,22*scale);
+    self.instruction.frame=CGRectMake(x,y+buttonHeight+6*scale,3*width+2*gap,22*scale);
 }
 - (void)moveControl:(UIPanGestureRecognizer*)gesture {
     if(self.pinchStartSize>0)return;
@@ -118,7 +118,23 @@
 }
 - (void)action:(UIButton*)button {
     NSString* action=[button titleForState:UIControlStateNormal];
-    if([action isEqual:@"Reset"]){[self.owner.placements removeAllObjects];for(NSString* key in ControlKeys())self.owner.sizes[key]=@1;self.selected=nil;[self.owner setNeedsLayout];[self.owner layoutIfNeeded];[self setNeedsLayout];}
+    if([action isEqual:@"Reset"]){
+        UIWindow* window=self.window;
+        UIViewController* presenter=window.rootViewController;
+        while(presenter.presentedViewController)presenter=presenter.presentedViewController;
+        if(presenter) {
+            UIAlertController* confirm=[UIAlertController alertControllerWithTitle:@"Reset touch layout?"
+                message:@"Restore default positions and sizes for this layout? Tap Save to keep the reset."
+                preferredStyle:UIAlertControllerStyleAlert];
+            [confirm addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* a){
+                [self.owner.placements removeAllObjects];for(NSString* key in ControlKeys())self.owner.sizes[key]=@1;self.selected=nil;[self.owner setNeedsLayout];[self.owner layoutIfNeeded];[self setNeedsLayout];
+            }]];
+            [confirm addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+            [presenter presentViewController:confirm animated:YES completion:nil];
+        } else {
+            [self.owner.placements removeAllObjects];for(NSString* key in ControlKeys())self.owner.sizes[key]=@1;self.selected=nil;[self.owner setNeedsLayout];[self.owner layoutIfNeeded];[self setNeedsLayout];
+        }
+    }
     else [self.owner finishLayoutEditing:[action isEqual:@"Save"]];
 }
 - (void)cancel {[self.owner finishLayoutEditing:NO];}

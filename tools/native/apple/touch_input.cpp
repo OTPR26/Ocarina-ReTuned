@@ -35,6 +35,12 @@ extern "C" void RetunedTouchSetEnabled(int enabled) {
  TouchVisibility.Show(enabled!=0);
  std::lock_guard lock(TouchMutex);NativeTouch.Reset();
 }
+extern "C" void RetunedTouchSetInventoryTouch(float x,float y,int down) {
+ using namespace RetunedFrontend;
+ std::lock_guard lock(TouchMutex);
+ if((!down && x<0.f && y<0.f) || !TouchInventoryOwnsInput()){InventoryTouch.Reset();return;}
+ InventoryTouch.Update(x,y,down!=0);
+}
 #if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
 extern "C" void RetunedIOSTouchOpenSettings(void) {
  Fast::Oot3d::RequestUnifiedSettings();

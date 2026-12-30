@@ -33,6 +33,7 @@ extern "C" void RetunedIOS_SetTouchHudIcons(int enabled);
 extern "C" void RetunedIOS_SetFaceButtonLayout(int layout);
 extern "C" void RetunedIOS_SetTouchLeftStickFloating(int floating);
 extern "C" void RetunedIOS_SetTouchControlsMenuVisible(int visible);
+extern "C" void RetunedIOS_SetTouchInventoryMode(int active);
 #endif
 #endif
 namespace RetunedFrontend {
@@ -54,7 +55,7 @@ inline int TouchMenuMode=-1;
 inline std::atomic<bool> TouchHostMenu{true};
 inline std::atomic<int> TouchHostMode{1};
 inline bool TouchInventoryOwnsInput() {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV)
  return TouchHostMode.load()==0&&TouchGuestInventory.load();
 #else
  return false;
@@ -195,6 +196,9 @@ inline void DrawTouch(bool settingsVisible) {
  static int nativeHud=-1;
  const bool showHudIcons=TouchHudActive.load()&&TouchHudLive.load();
  if(nativeHud!=static_cast<int>(showHudIcons)){nativeHud=showHudIcons;RetunedIOS_SetTouchHudIcons(nativeHud);}
+ static int nativeInventory=-1;
+ const int inventoryMode=TouchInventoryOwnsInput()?1:0;
+ if(nativeInventory!=inventoryMode){nativeInventory=inventoryMode;RetunedIOS_SetTouchInventoryMode(inventoryMode);}
  RetunedIOS_SetTouchControlsMenuVisible(mode);
  ImGui::GetIO().FontGlobalScale=previousScale;
  return;
@@ -229,24 +233,22 @@ inline void DrawTouchSettings() {
  auto config=Ship::Context::GetRawInstance()->GetConfig();
  bool commit=false,enabled=TouchEnabled.load(),floating=TouchFloating.load();
  if(Toggle("Show touch controls",&enabled)){
-#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
   if(!enabled)ImGui::OpenPopup("Turn off touch controls?");
   else {TouchVisibility.Configure(true);commit=true;}
-#else
-  TouchVisibility.Configure(enabled);commit=true;
-#endif
  }
-#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV
  if(ImGui::BeginPopupModal("Turn off touch controls?",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
+#ifdef __ANDROID__
+  ImGui::TextWrapped("You can reopen Settings anytime with Android Back or a connected controller.");
+#else
   ImGui::TextUnformatted("You can turn them back on from Settings.");
-  if(ImGui::Button("Keep on"))ImGui::CloseCurrentPopup();
+#endif
+  if(ImGui::Button("Keep on")||ImGui::IsKeyPressed(ImGuiKey_Escape,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false))ImGui::CloseCurrentPopup();
   ImGui::SameLine();
   if(ImGui::Button("Turn off")){
    TouchVisibility.Configure(false);commit=true;ImGui::CloseCurrentPopup();
   }
   ImGui::EndPopup();
  }
-#endif
 #ifdef __ANDROID__
  if(ImGui::Button("Edit touch layout")) {
   auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
@@ -277,14 +279,16 @@ inline void DrawTouchSettings() {
  if(ImGui::SliderFloat("Camera sensitivity",&lookSensitivity,.5f,2.f,"%.2fx"))TouchLookSensitivity=lookSensitivity;
  commit|=ImGui::IsItemDeactivatedAfterEdit();
  ImGui::TextWrapped("Drag to look replaces the Look stick with swiping on the right side. Buttons keep priority. Individual sizes multiply Control size.");
- ImGui::SliderFloat("Opacity",&TouchOpacity,.1f,.75f,"%.2f");commit|=ImGui::IsItemDeactivatedAfterEdit();
+ float opacityPercent=TouchOpacity*100.f;
+ if(ImGui::SliderFloat("Opacity",&opacityPercent,10.f,75.f,"%.0f%%"))TouchOpacity=std::clamp(opacityPercent/100.f,.1f,.75f);
+ commit|=ImGui::IsItemDeactivatedAfterEdit();
  if(Toggle("Floating movement stick",&floating)){TouchFloating=floating;commit=true;}
  int layout=TouchFaceLayout.load();
  if(ImGui::Combo("Face-button layout",&layout,"Nintendo\0Xbox\0GameCube\0")){TouchFaceLayout=layout;commit=true;}
  bool icons=TouchHudRequested.load();
  if(Toggle("Item icons on touch controls",&icons)){TouchHudRequested=icons;commit=true;}
- float iconOpacity=TouchIconOpacity.load();
- if(ImGui::SliderFloat("Item icon opacity",&iconOpacity,0.f,1.f,"%.2f"))TouchIconOpacity=iconOpacity;
+ float iconOpacityPercent=TouchIconOpacity.load()*100.f;
+ if(ImGui::SliderFloat("Item icon opacity",&iconOpacityPercent,0.f,100.f,"%.0f%%"))TouchIconOpacity=std::clamp(iconOpacityPercent/100.f,0.f,1.f);
  commit|=ImGui::IsItemDeactivatedAfterEdit();
  bool extras=TouchExtraShoulders.load();
  if(Toggle("Show ZL / ZR",&extras)){TouchExtraShoulders=extras;commit=true;}

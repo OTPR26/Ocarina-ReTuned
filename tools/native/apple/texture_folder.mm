@@ -14,10 +14,12 @@ void UpdateConfig(NSString* data,NSURL* url){
  NSData* bytes=[NSData dataWithContentsOfFile:path];if(!bytes)return;
  NSError* error=nil;NSMutableDictionary* root=[NSJSONSerialization JSONObjectWithData:bytes options:NSJSONReadingMutableContainers error:&error];
  if(![root isKindOfClass:NSMutableDictionary.class])return;
- NSMutableDictionary* packs=root[@"TexturePacks"];if(![packs isKindOfClass:NSMutableDictionary.class]){packs=[NSMutableDictionary dictionary];root[@"TexturePacks"]=packs;}
+ NSMutableDictionary* graphics=root[@"Graphics"];if(![graphics isKindOfClass:NSMutableDictionary.class]){graphics=[NSMutableDictionary dictionary];root[@"Graphics"]=graphics;}
+ NSMutableDictionary* packs=graphics[@"TexturePacks"];if(![packs isKindOfClass:NSMutableDictionary.class]){packs=[NSMutableDictionary dictionary];graphics[@"TexturePacks"]=packs;}
  NSMutableDictionary* azahar=packs[@"Azahar"];if(![azahar isKindOfClass:NSMutableDictionary.class]){azahar=[NSMutableDictionary dictionary];packs[@"Azahar"]=azahar;}
- if([azahar[@"LoadDirectory"] isEqual:url.path])return;
+ if([azahar[@"LoadDirectory"] isEqual:url.path]&&[azahar[@"LoadCustomTextures"] isEqual:@YES])return;
  azahar[@"LoadDirectory"]=url.path;azahar[@"LoadCustomTextures"]=@YES;
+ if(![graphics[@"SchemaVersion"] isKindOfClass:NSNumber.class])graphics[@"SchemaVersion"]=@9;
  NSData* updated=[NSJSONSerialization dataWithJSONObject:root options:0 error:&error];
  if(!updated||![updated writeToFile:path options:NSDataWritingAtomic error:&error])Status(@"Could not restore texture-folder settings. Choose the folder again.");
 }

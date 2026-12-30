@@ -32,6 +32,27 @@ def apply(engine):
     body=text.index('{',start)+1
     end=text.index('\n    SynchronizeDirectoryInputs(settings, state);',body)+1
     text=text[:body]+'\n'+Path(__file__).with_name('mobile_textures.cpp.inc').read_text()+'''#if !defined(__SWITCH__) && !defined(__IOS__) && !defined(__ANDROID__)
+#if defined(__APPLE__)
+    {
+        const char* memoryMode=settings.AdaptiveTextureMemory?"Automatic":"Off";
+        if(ImGui::BeginCombo("Adaptive texture memory",memoryMode)) {
+            if(ImGui::Selectable("Automatic",settings.AdaptiveTextureMemory)) {
+                settings.AdaptiveTextureMemory=true;
+                SynchronizeDirectoryInputs(settings,state);
+                ImGui::EndCombo();
+                return true;
+            }
+            if(ImGui::Selectable("Off",!settings.AdaptiveTextureMemory)) {
+                settings.AdaptiveTextureMemory=false;
+                SynchronizeDirectoryInputs(settings,state);
+                ImGui::EndCombo();
+                return true;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::TextWrapped("Automatic caps texture cache usage for unified memory. Off removes the cache limit on high-RAM Macs.");
+    }
+#endif
     if(RetunedFrontend::DrawDesktopTexturePicker(settings.LoadDirectory)) {
         settings.LoadCustomTextures=true;
         SynchronizeDirectoryInputs(settings,state);
@@ -51,17 +72,17 @@ def apply(engine):
         edit(frame,old,'std::filesystem::u8path(graphicsSettings.TexturePacks.Azahar.'+field+'),')
     controls=runtime/'oot3d_native_controls_settings_panel.cpp';header(controls)
     edit(controls,'  void DrawDevices() {','''  void DrawDevices() {
-    if(RetunedFrontend::MobileSettingsPlatform()) {
+    if(RetunedFrontend::GamepadOnlyPlatform()) {
       if(RetunedFrontend::Toggle("Use connected controller",&mControlDraft.ControllerEnabled))MarkCustom(mControlDraft,mControlDirty);
       return;
     }''')
     states=runtime/'oot3d_savestate_panel.cpp';header(states)
     for desktop,mobile in [('Save state (F5)','Save state'),('Save state + settings (Shift+F5)','Save state + settings'),('Load last state (F8)','Load last state'),('Load last state + settings (Shift+F8)','Load last state + settings')]:
-        edit(states,'ImGui::Button("'+desktop+'")','ImGui::Button(RetunedFrontend::MobileSettingsPlatform()?"'+mobile+'":"'+desktop+'")')
+        edit(states,'ImGui::Button("'+desktop+'")','ImGui::Button(RetunedFrontend::GamepadOnlyPlatform()?"'+mobile+'":"'+desktop+'")')
     edit(states,'  void DrawFolder(bool fixedSlot) {','''  void DrawFolder(bool fixedSlot) {
-    if(RetunedFrontend::MobileSettingsPlatform()){ImGui::TextWrapped("Save states are stored in this app.");return;}''')
-    edit(states,'    if (ImGui::Button("Choose a state file...")) {','    if (!RetunedFrontend::MobileSettingsPlatform() && ImGui::Button("Choose a state file...")) {')
-    s=states.read_text().replace('    ImGui::SameLine();','    if(!RetunedFrontend::MobileSettingsPlatform())ImGui::SameLine();');states.write_text(s)
+    if(RetunedFrontend::GamepadOnlyPlatform()){ImGui::TextWrapped("Save states are stored in this app.");return;}''')
+    edit(states,'    if (ImGui::Button("Choose a state file...")) {','    if (!RetunedFrontend::GamepadOnlyPlatform() && ImGui::Button("Choose a state file...")) {')
+    s=states.read_text().replace('    ImGui::SameLine();','    if(!RetunedFrontend::GamepadOnlyPlatform())ImGui::SameLine();');states.write_text(s)
     edit(states,'    ImGui::TextDisabled("Select a state to make it the one F8 loads.");','    ImGui::TextWrapped("Select a state to use with Load last state.");')
     from apply_render_resolution import apply as apply_resolution
     apply_resolution(engine)

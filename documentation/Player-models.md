@@ -2,7 +2,7 @@
 
 Open **Settings → Models → PAK Importer** before starting gameplay on Android, Windows, Mac, or Linux. Choose Child or Adult, then import a human-rig OoT `.pak` or `.zobj`. Each age has its own selection. **Original Link** restores that age’s original appearance while retaining its imported model for later use.
 
-On desktop, the game closes before opening the model manager and reopens when you finish. The complete Preview includes the conversion tools; no separate Python packages are needed.
+On desktop, the game closes before opening the model manager and reopens when you finish. The complete release includes the conversion tools; no separate Python packages are needed.
 
 For iOS, tvOS, and Switch, include models during desktop game preparation. Add `--child-model "/path/to/child.pak"`, `--adult-model "/path/to/adult.pak"`, or both to the platform’s preparation command. Apple preparation still requires a Mac and Xcode. The converted model is included in your private prepared game. Omit an option to use Original Link for that age. Changing a model on these platforms requires exporting the prepared game again.
 
