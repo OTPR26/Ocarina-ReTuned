@@ -29,11 +29,20 @@ import rom_preparation as android_rom_preparation
 
 class ProjectImprovementTests(unittest.TestCase):
     def test_project_metadata_matches_version_manifest(self):
-        self.assertEqual(project_metadata.app_version(), '1.0.0')
-        self.assertEqual(project_metadata.app_build(), 32)
+        version = project_metadata.app_version()
+        build = project_metadata.app_build()
+        self.assertEqual(version, '1.1.0')
+        self.assertEqual(build, 33)
         self.assertEqual(len(project_metadata.triaevum_revision()), 40)
         self.assertGreaterEqual(project_metadata.default_jobs(), 2)
         self.assertLessEqual(project_metadata.default_jobs(), 16)
+        self.assertIn(f'PreviewVersion[] = "{version}"', (ROOT / 'tools/frontend/frontend_state.h').read_text())
+        rc = (ROOT / 'tools/frontend/retuned_windows.rc').read_text()
+        self.assertIn(f'"{version}\\0"', rc)
+        self.assertIn(f'FILEVERSION {version.replace(".", ",")},{build}', rc)
+        apple_cmake = (ROOT / 'tools/native/apple/app.cmake').read_text()
+        self.assertIn(f'MACOSX_BUNDLE_SHORT_VERSION_STRING "{version}"', apple_cmake)
+        self.assertIn(f'MACOSX_BUNDLE_BUNDLE_VERSION "{build}"', apple_cmake)
 
     def test_ram_aware_default_jobs_and_randomizer_overlap(self):
         gib = 1024 ** 3

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "runtime_revision": "17218b0cfdb944645bb5cde5249f313dca7e53ce",
   "targets": [
     {"platform": "Windows", "architecture": "x64", "module_target": "x86_64-w64-mingw32", "renderer": "Vulkan"},
@@ -17,6 +17,6 @@
     "translated_game_code": "generated locally from the user's ROM; never uploaded",
     "game_assets": "extracted locally from the user's ROM; never uploaded",
     "restricted_modules": "iMMERSE and DLSS disabled",
-    "release_status": "1.0.0"
+    "release_status": "1.1.0"
   }
 }

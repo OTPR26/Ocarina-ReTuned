@@ -4,13 +4,20 @@ import argparse,plistlib,sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from audit_frontend_settings import verify as verify_frontend_settings
+try:
+    from project_metadata import app_build, app_version
+except ImportError:
+    def app_version():
+        return '1.1.0'
+    def app_build():
+        return 33
 
 def finalize(app,platform,icons):
     path=Path(app)/'Info.plist'
     data=plistlib.loads(path.read_bytes())
     verify_frontend_settings(Path(app)/data['CFBundleExecutable'],require_dual=platform=='ios')
     data.update(plistlib.loads(Path(icons).read_bytes()))
-    data.update(CFBundleDisplayName='Ocarina ReTuned',CFBundleShortVersionString='1.0.0',CFBundleVersion='32',MinimumOSVersion='17.0',LSRequiresIPhoneOS=True,
+    data.update(CFBundleDisplayName='Ocarina ReTuned',CFBundleShortVersionString=app_version(),CFBundleVersion=str(app_build()),MinimumOSVersion='17.0',LSRequiresIPhoneOS=True,
         UIDeviceFamily=[3] if platform=='tvos' else [1,2],
         UISupportedInterfaceOrientations=['UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'],
         UIApplicationSceneManifest={'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Game','UISceneDelegateClassName':'RetunedSceneDelegate'}]}})
