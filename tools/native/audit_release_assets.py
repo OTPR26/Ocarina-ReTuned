@@ -76,6 +76,7 @@ def audit(paths, contract=None):
             with tarfile.open(fileobj=io.BytesIO(data), mode='r:*') as archive:
                 validate_tar_links(archive.getmembers())
                 seen = set()
+                file_sizes = {}
                 for entry in archive:
                     path = PurePosixPath(entry.name)
                     if (entry.name in seen or path.is_absolute() or '..' in path.parts or
@@ -85,11 +86,23 @@ def audit(paths, contract=None):
                     if entry.size > 512 * 1024**2:
                         raise ValueError('Release archive entry exceeds audit limit')
                     if entry.isfile():
+                        file_sizes[path.as_posix()] = entry.size
                         if total + entry.size > 3 * 1024**3:
                             raise ValueError('Release archive exceeds audit expansion limit')
                         visit(archive.extractfile(entry).read(), name + '/' + entry.name, depth + 1)
                     elif entry.issym():
                         visit(entry.linkname.encode(), name + '/' + entry.name, depth + 1)
+                for file_path in sorted(file_sizes):
+                    posix = PurePosixPath(file_path)
+                    if posix.name == 'OcarinaReTuned':
+                        stub_path = (posix.parent / 'triaevum_title_aot.so').as_posix()
+                        stub_size = file_sizes.get(stub_path)
+                        if stub_size is None:
+                            findings.append({'path': name + '/' + stub_path,
+                                             'issue': 'missing required neutral title stub (triaevum_title_aot.so)'})
+                        elif stub_size > 1024 * 1024:
+                            findings.append({'path': name + '/' + stub_path,
+                                             'issue': 'private generated title content'})
             return
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             findings.extend(preparation_findings(archive, name))

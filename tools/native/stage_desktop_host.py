@@ -198,6 +198,9 @@ def stage(platform, engine, build, output, windows_triplet='x64-windows-static')
         executable = root / ('OcarinaReTuned.exe' if platform == 'windows' else 'OcarinaReTuned')
         shutil.copy2(runtime, executable)
         shutil.copy2(stub, root / stub.name)
+        expected_stub = 'triaevum_title_aot.dll' if platform == 'windows' else 'triaevum_title_aot.so'
+        if not (root / expected_stub).is_file():
+            raise ValueError('Missing neutral title stub in staged package: ' + expected_stub)
         pending = [runtime, stub]
         copied = {runtime.name.lower(), stub.name.lower()}
         dependency_sources = []
