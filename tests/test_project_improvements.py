@@ -37,24 +37,25 @@ class ProjectImprovementTests(unittest.TestCase):
 
     def test_ram_aware_default_jobs_and_randomizer_overlap(self):
         gib = 1024 ** 3
-        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=4 * gib), 2)
-        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=8 * gib), 6)
-        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=16 * gib), 14)
-        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=24 * gib), 15)
-        self.assertEqual(project_metadata.default_jobs(cores=32, memory_bytes=64 * gib), 16)
-        # Unknown total or available RAM must stay conservative (never 16 workers, never overlap).
-        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=None), 4)
-        self.assertFalse(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=None))
-        self.assertFalse(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=16 * gib, available_bytes=None))
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=4 * gib, available_bytes=3 * gib), 2)
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=8 * gib, available_bytes=6 * gib), 6)
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=16 * gib, available_bytes=14 * gib), 14)
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=24 * gib, available_bytes=18 * gib), 15)
+        self.assertEqual(project_metadata.default_jobs(cores=32, memory_bytes=64 * gib, available_bytes=48 * gib), 16)
+        # Unknown total or available RAM must stay conservative (never >4 workers, never overlap).
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=None, available_bytes=12 * gib), 4)
+        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=16 * gib, available_bytes=None), 4)
         with patch.object(project_metadata, 'available_memory_bytes', return_value=None):
+            self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=16 * gib), 4)
             self.assertFalse(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=16 * gib))
+        self.assertFalse(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=None, available_bytes=12 * gib))
+        self.assertFalse(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=16 * gib, available_bytes=None))
         with patch.object(sys, 'platform', 'darwin'), \
              patch.object(project_metadata, 'system_memory_bytes', return_value=16 * gib), \
              patch('subprocess.check_output', return_value='System-wide memory free percentage: 50%\n'):
             self.assertEqual(project_metadata.available_memory_bytes(), 8 * gib)
         # Busy systems with low available RAM must back off workers and disable overlap.
         self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=16 * gib, available_bytes=3 * gib), 2)
-        self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=8 * gib, available_bytes=6 * gib), 6)
         self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=8 * gib, available_bytes=3 * gib), 2)
         self.assertFalse(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=16 * gib, available_bytes=3 * gib))
         self.assertTrue(project_metadata.can_overlap_randomizer(cores=8, memory_bytes=8 * gib, available_bytes=5 * gib))
@@ -65,6 +66,25 @@ class ProjectImprovementTests(unittest.TestCase):
         if avail is not None and total is not None:
             self.assertGreater(avail, 0)
             self.assertLessEqual(avail, total)
+
+    def test_linux_host_environment_adds_host_dir_to_ld_library_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            host_dir = root / 'app'
+            host_dir.mkdir()
+            host = host_dir / 'OcarinaReTuned'
+            host.write_text('bin')
+            dummy = root / 'dummy'
+            dummy.write_text('x')
+            setup = rom_setup.RomSetup(engine=root, ips=dummy, elf=dummy, host=host)
+            setup.environment.pop('LD_LIBRARY_PATH', None)
+            with patch.object(rom_setup.sys, 'platform', 'linux'):
+                host_env = setup._host_environment()
+                self.assertEqual(host_env['LD_LIBRARY_PATH'], str(host_dir.resolve()))
+                self.assertNotIn('LD_LIBRARY_PATH', setup.environment)
+                setup.environment['LD_LIBRARY_PATH'] = '/existing/lib'
+                host_env = setup._host_environment()
+                self.assertEqual(host_env['LD_LIBRARY_PATH'], f'{host_dir.resolve()}{os.pathsep}/existing/lib')
 
     def test_prepare_rom_build_title_json_subprocess_cli(self):
         script = ROOT / 'tools/randomizer/prepare_rom.py'

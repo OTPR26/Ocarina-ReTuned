@@ -483,13 +483,14 @@ class RomSetup:
                     return
             process.wait()
 
-    def run(self, command, cwd=None, ninja_stage=None):
+    def run(self, command, cwd=None, ninja_stage=None, env=None):
         if self.cancel.is_set():
             raise SetupCancelled('Setup cancelled. Existing game data and saves were preserved.')
+        process_env = self.environment if env is None else env
         if ninja_stage is not None:
             pattern = re.compile(r'^\[(\d+)/(\d+)\]')
             with subprocess.Popen(list(map(str, command)), cwd=cwd, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, env=self.environment,
+                                  stderr=subprocess.STDOUT, env=process_env,
                                   start_new_session=os.name != 'nt', text=True, errors='replace') as process:
                 def reader():
                     for line in process.stdout:
@@ -515,7 +516,7 @@ class RomSetup:
                     raise SetupError('A local preparation step failed. See setup.log for details; your existing game data and saves were preserved.')
             return
         with subprocess.Popen(list(map(str, command)), cwd=cwd, stdout=self.log,
-                              stderr=subprocess.STDOUT, env=self.environment, start_new_session=os.name != 'nt') as process:
+                              stderr=subprocess.STDOUT, env=process_env, start_new_session=os.name != 'nt') as process:
             while process.poll() is None:
                 observer = getattr(self, 'observe_process', None)
                 if observer is not None:
@@ -608,8 +609,19 @@ class RomSetup:
         return [sys.executable, str(PROJECT / 'tools/randomizer/prepare_rom.py'),
                 '--build-title-json', str(spec_path), '--result-json', str(result_path)]
 
+    def _host_environment(self):
+        if not sys.platform.startswith('linux'):
+            return self.environment
+        env = dict(self.environment)
+        host_dir = str(self.host.parent)
+        existing = env.get('LD_LIBRARY_PATH', '')
+        entries = [p for p in existing.split(os.pathsep) if p]
+        if host_dir not in entries:
+            env['LD_LIBRARY_PATH'] = os.pathsep.join([host_dir, *entries])
+        return env
+
     def verify_host(self):
-        subprocess.run([str(self.host), '--product-info'], check=True, env=self.environment,
+        subprocess.run([str(self.host), '--product-info'], check=True, env=self._host_environment(),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def prepare(self, rom, data_root):
@@ -846,7 +858,7 @@ class RomSetup:
                         raise SetupError('Randomizer preparation failed. See setup.log for details; your existing game data and saves were preserved.')
                     result = json.loads(randomizer_result_path.read_text(encoding='utf-8'))
                     if target.startswith(('windows-', 'linux-')):
-                        self.run([self.host, '--verify-title-plugin', result['module']])
+                        self.run([self.host, '--verify-title-plugin', result['module']], env=self._host_environment())
                     retained = stage_runtime(result['manifest'], result['module'], store)
                 else:
                     if target.startswith('windows-'):
@@ -873,7 +885,7 @@ class RomSetup:
                                     self.log.write(build_log.read_text(encoding='utf-8', errors='replace'))
                             raise
                         if target.startswith(('windows-', 'linux-')):
-                            self.run([self.host, '--verify-title-plugin', result['module']])
+                            self.run([self.host, '--verify-title-plugin', result['module']], env=self._host_environment())
                         retained = stage_runtime(result['manifest'], result['module'], store)
                 pending_randomizer_active = (store, Path(retained['manifest']).parent.name)
         finally:
@@ -967,7 +979,7 @@ class RomSetup:
         return library
 
     def verify_title(self, library):
-        self.run([self.host, '--verify-title-plugin', library])
+        self.run([self.host, '--verify-title-plugin', library], env=self._host_environment())
         if getattr(self, 'module_cache_key', None) is not None:
             self.cache.store(self.module_cache_key, {library.name: library})
 
