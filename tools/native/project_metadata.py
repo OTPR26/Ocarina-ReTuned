@@ -135,22 +135,16 @@ def default_jobs(cap=16, *, cores=None, memory_bytes=_UNSET, available_bytes=_UN
     cpu = int(cores) if cores is not None else (os.cpu_count() or 4)
     cpu_budget = max(2, cpu - 1)
     total = system_memory_bytes() if memory_bytes is _UNSET else memory_bytes
-    if total is None or total <= 0:
-        # When RAM cannot be detected, cap conservatively instead of scaling to 16.
+    avail = available_memory_bytes() if available_bytes is _UNSET else available_bytes
+    if total is None or total <= 0 or avail is None or avail <= 0:
+        # When total or available RAM cannot be detected, cap conservatively at 4 workers.
         return max(2, min(cap, 4, cpu_budget))
     total_gb = total / (1024 ** 3)
-    # Reserve ~2 GiB for OS + UI and ~1 GiB per concurrent compiler worker.
-    mem_budget = max(2, int((total_gb - 2.0) // 1.0))
-    if available_bytes is _UNSET:
-        avail = available_memory_bytes() if memory_bytes is _UNSET else None
-    else:
-        avail = available_bytes
-    if avail is not None and avail > 0:
-        avail_gb = avail / (1024 ** 3)
-        # Keep >=1.5 GiB headroom and ~0.75 GiB per worker on busy systems.
-        avail_budget = max(2, int((avail_gb - 1.5) // 0.75))
-        mem_budget = min(mem_budget, avail_budget)
-    return max(2, min(cap, cpu_budget, mem_budget))
+    avail_gb = avail / (1024 ** 3)
+    # Reserve ~2 GiB on total RAM (~1 GiB/worker) and >=1.5 GiB on available RAM (~0.75 GiB/worker).
+    total_budget = max(2, int((total_gb - 2.0) // 1.0))
+    avail_budget = max(2, int((avail_gb - 1.5) // 0.75))
+    return max(2, min(cap, cpu_budget, total_budget, avail_budget))
 
 
 def can_overlap_randomizer(*, cores=None, memory_bytes=_UNSET, available_bytes=_UNSET):
