@@ -146,6 +146,8 @@ def apply(engine):
          '            index = IndexTexturePack(loadDirectory, pack, unsupported, materials, &error);\n            {std::scoped_lock lock(mMutex);ApplyTextureHashAliases(index,mHashAliases,pack.UseNewHash);}')
     edit(texture_cpp,'void AzaharTexturePackRuntime::Reload() {',
          'void AzaharTexturePackRuntime::SetHashAliases(std::vector<TextureHashAlias> aliases) { mImpl->SetHashAliases(std::move(aliases)); }\n\nvoid AzaharTexturePackRuntime::Reload() {')
+    from apply_hud_items import apply as apply_hud_items
+    apply_hud_items(engine)
     if '#include "retuned_load_texture_aliases.h"' not in setup.read_text():
         setup.write_text('#include "retuned_load_texture_aliases.h"\n'+setup.read_text())
     edit(setup,'  hostConfig.WritableHidSharedMemory = launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed;',

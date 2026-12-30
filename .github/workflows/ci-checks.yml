@@ -61,6 +61,7 @@ jobs:
             tests/settings_button.cpp \
             tests/settings_categories.cpp \
             tests/startup_layout.cpp \
+            tests/hud_items.cpp \
             tests/texture_aliases.cpp \
             tests/texture_folder.cpp \
             tests/texture_memory.cpp \

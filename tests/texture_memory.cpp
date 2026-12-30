@@ -110,6 +110,7 @@ int main() {
     TextureBudgetConfiguration().Decoded.store(128*MiB);
     TextureBudgetConfiguration().Uploaded.store(256*MiB);
     PublishInterfaceTextureHashes(std::vector<Alias>{{123}});
+    assert(IsInterfaceTexture(HudItems::Camera) && !IsInterfaceTexture(HudItems::Inventory));
     assert(IsInterfaceTexture(123) && !IsInterfaceTexture(456));
     // Scene uploads leave room for the 4K interface atlas; it still obeys the total cap.
     images={{1,{8192,6144,true,456}}}; // 192 MiB of scene replacements.

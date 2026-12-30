@@ -8,9 +8,9 @@ try:
     from project_metadata import app_build, app_version
 except ImportError:
     def app_version():
-        return '1.1.0'
+        return '1.1.1'
     def app_build():
-        return 33
+        return 34
 
 def finalize(app,platform,icons):
     path=Path(app)/'Info.plist'

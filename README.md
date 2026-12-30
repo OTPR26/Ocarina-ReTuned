@@ -89,6 +89,8 @@ Choose **Settings > HUD > Dialogue font** to switch between Regular and Bold. Re
 
 HD dialogue fonts are included. They do not replace world textures or every image-based title and label in the game. Higher-resolution world textures require a separate texture pack.
 
+With Henriko’s 6.0d 4K or 1080p pack enabled, ReTuned uses the inventory sheet for high-resolution HUD item icons. You can use either pack as downloaded. If your pack provides a matching HUD sheet, ReTuned gives it priority.
+
 Startup and settings support controller navigation. On Apple TV, Back on the remote or B on a controller returns from a settings page to the category list. On desktop, the mouse remains free by default; explicit keyboard-and-mouse capture is available.
 
 ## Known limitations

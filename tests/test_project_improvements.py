@@ -31,8 +31,8 @@ class ProjectImprovementTests(unittest.TestCase):
     def test_project_metadata_matches_version_manifest(self):
         version = project_metadata.app_version()
         build = project_metadata.app_build()
-        self.assertEqual(version, '1.1.0')
-        self.assertEqual(build, 33)
+        self.assertEqual(version, '1.1.1')
+        self.assertEqual(build, 34)
         self.assertEqual(len(project_metadata.triaevum_revision()), 40)
         self.assertGreaterEqual(project_metadata.default_jobs(), 2)
         self.assertLessEqual(project_metadata.default_jobs(), 16)

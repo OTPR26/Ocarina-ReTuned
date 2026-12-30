@@ -8,6 +8,7 @@
 #include <mutex>
 #include <vector>
 #include "texture_memory_platform.h"
+#include "hud_items.h"
 
 namespace RetunedFrontend {
 inline std::atomic<uint64_t> DecodedTextureBytes{0};
@@ -16,7 +17,8 @@ inline std::mutex InterfaceTextureMutex;
 inline std::vector<uint64_t> InterfaceTextureHashes;
 template<class Aliases>
 void PublishInterfaceTextureHashes(const Aliases& aliases) {
-    std::vector<uint64_t> hashes;
+    // Keep the synthesized HUD eligible for the same reserve as direct UI replacements.
+    std::vector<uint64_t> hashes{HudItems::Camera};
     for (const auto& alias : aliases) if (alias.Native) hashes.push_back(alias.Native);
     std::scoped_lock lock(InterfaceTextureMutex);
     InterfaceTextureHashes = std::move(hashes);

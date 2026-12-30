@@ -7,7 +7,7 @@
 #include "retuned_settings_pages.h"
 #include "retuned_randomizer_model.h"
 namespace RetunedFrontend {
-inline constexpr char PreviewVersion[] = "1.1.0";
+inline constexpr char PreviewVersion[] = "1.1.1";
 inline std::function<void()> RequestGamePreparation;
 inline std::function<void()> RequestPortableMode;
 inline bool PortableModeActive=false;
