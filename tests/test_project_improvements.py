@@ -42,9 +42,16 @@ class ProjectImprovementTests(unittest.TestCase):
         self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=16 * gib), 14)
         self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=24 * gib), 15)
         self.assertEqual(project_metadata.default_jobs(cores=32, memory_bytes=64 * gib), 16)
-        # Unknown RAM must stay conservative (never 16 workers, never overlap).
+        # Unknown total or available RAM must stay conservative (never 16 workers, never overlap).
         self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=None), 4)
         self.assertFalse(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=None))
+        self.assertFalse(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=16 * gib, available_bytes=None))
+        with patch.object(project_metadata, 'available_memory_bytes', return_value=None):
+            self.assertFalse(project_metadata.can_overlap_randomizer(cores=16, memory_bytes=16 * gib))
+        with patch.object(sys, 'platform', 'darwin'), \
+             patch.object(project_metadata, 'system_memory_bytes', return_value=16 * gib), \
+             patch('subprocess.check_output', return_value='System-wide memory free percentage: 50%\n'):
+            self.assertEqual(project_metadata.available_memory_bytes(), 8 * gib)
         # Busy systems with low available RAM must back off workers and disable overlap.
         self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=16 * gib, available_bytes=3 * gib), 2)
         self.assertEqual(project_metadata.default_jobs(cores=16, memory_bytes=8 * gib, available_bytes=6 * gib), 6)

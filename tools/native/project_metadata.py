@@ -92,6 +92,14 @@ def available_memory_bytes():
             return None
     elif sys.platform == 'darwin':
         try:
+            mp = subprocess.check_output(['memory_pressure', '-Q'], text=True, stderr=subprocess.DEVNULL)
+            pct = re.search(r'System-wide memory free percentage:\s*(\d+)%', mp)
+            total = system_memory_bytes()
+            if pct and total:
+                return int(total * (int(pct.group(1)) / 100.0))
+        except Exception:
+            pass
+        try:
             out = subprocess.check_output(['vm_stat'], text=True)
             match = re.search(r'page size of (\d+) bytes', out)
             page_size = int(match.group(1)) if match else os.sysconf('SC_PAGE_SIZE')
@@ -154,10 +162,7 @@ def can_overlap_randomizer(*, cores=None, memory_bytes=_UNSET, available_bytes=_
     total = system_memory_bytes() if memory_bytes is _UNSET else memory_bytes
     if total is None or total < 8 * (1024 ** 3):
         return False
-    if available_bytes is _UNSET:
-        avail = available_memory_bytes() if memory_bytes is _UNSET else None
-    else:
-        avail = available_bytes
-    if avail is not None and avail < 4 * (1024 ** 3):
+    avail = available_memory_bytes() if available_bytes is _UNSET else available_bytes
+    if avail is None or avail < 4 * (1024 ** 3):
         return False
     return True
