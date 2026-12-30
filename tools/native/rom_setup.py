@@ -34,10 +34,10 @@ from preparation_cache import LocalCache, fingerprint
 try:
     from project_metadata import can_overlap_randomizer, default_jobs, triaevum_revision
 except ImportError:
-    def default_jobs(cap=16):
+    def default_jobs(cap=4):
         return max(2, min(cap, (os.cpu_count() or 4) - 1))
     def can_overlap_randomizer():
-        return (os.cpu_count() or 4) >= 4
+        return False
     def triaevum_revision():
         return '17218b0cfdb944645bb5cde5249f313dca7e53ce'
 from region_inputs import active_region, input_plan, normalize as normalize_regional_inputs
@@ -604,6 +604,10 @@ class RomSetup:
             if result.returncode:
                 raise SetupError('Linux C++ compiler check failed. A compatible GCC or Clang with libstdc++ and development headers is required. See ' + diagnostic + ' for the actual compiler error.')
 
+    def _randomizer_command(self, spec_path, result_path):
+        return [sys.executable, str(PROJECT / 'tools/randomizer/prepare_rom.py'),
+                '--build-title-json', str(spec_path), '--result-json', str(result_path)]
+
     def verify_host(self):
         subprocess.run([str(self.host), '--product-info'], check=True, env=self.environment,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -708,8 +712,7 @@ class RomSetup:
             child_env['PYTHONPATH'] = os.pathsep.join(py_entries)
             randomizer_log = randomizer_log_path.open('w', encoding='utf-8')
             randomizer_proc = subprocess.Popen(
-                [sys.executable, str(PROJECT / 'tools/randomizer/prepare_rom.py'),
-                 '--build-title-json', str(spec_path), '--result-json', str(randomizer_result_path)],
+                self._randomizer_command(spec_path, randomizer_result_path),
                 stdout=randomizer_log, stderr=subprocess.STDOUT,
                 env=child_env, start_new_session=os.name != 'nt',
             )
