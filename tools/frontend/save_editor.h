@@ -392,25 +392,33 @@ inline void InvalidateSaveEditor() {
 
 inline bool BackupSaveFilesOnceLocked() {
     if (!SaveEditor.Options.BackupBeforeEdits || SaveEditor.BackedUpThisSession) return true;
-    if (SaveEditor.SaveDirectory.empty()) return true;
+    if (SaveEditor.SaveDirectory.empty()) return false;
     std::error_code ec;
-    if (!std::filesystem::is_directory(SaveEditor.SaveDirectory, ec)) return true;
+    if (!std::filesystem::is_directory(SaveEditor.SaveDirectory, ec)) return false;
     static constexpr std::array<const char*, 7> kNames{
         "save00.bin", "save01.bin", "save02.bin", "save03.bin", "save04.bin", "save05.bin", "system.dat"};
     bool any = false;
-    for (const char* name : kNames)
-        if (std::filesystem::is_regular_file(SaveEditor.SaveDirectory / name, ec)) any = true;
+    for (const char* name : kNames) {
+        const auto path = SaveEditor.SaveDirectory / name;
+        if (std::filesystem::exists(path, ec)) {
+            if (!std::filesystem::is_regular_file(path, ec)) return false;
+            any = true;
+        }
+        if (ec) return false;
+    }
     if (!any) return true;
 
-    const auto stamp = std::chrono::duration_cast<std::chrono::seconds>(
+    const auto stamp = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     const auto dest = SaveEditor.SaveDirectory / "editor-backups" / ("backup-" + std::to_string(stamp));
-    std::filesystem::create_directories(dest, ec);
-    if (ec) return false;
+    if (!std::filesystem::create_directories(dest, ec)) return false;
     for (const char* name : kNames) {
         const auto src = SaveEditor.SaveDirectory / name;
-        if (!std::filesystem::is_regular_file(src, ec)) continue;
-        std::filesystem::copy_file(src, dest / name, std::filesystem::copy_options::overwrite_existing, ec);
+        if (!std::filesystem::exists(src, ec)) {
+            if (ec) return false;
+            continue;
+        }
+        std::filesystem::copy_file(src, dest / name, std::filesystem::copy_options::none, ec);
         if (ec) return false;
     }
     SaveEditor.BackedUpThisSession = true;
@@ -613,11 +621,14 @@ inline void UpdateSaveEditorImpl(Memory& m, uint32_t playState, uint32_t save,
     // One-shot Save Editor & Utility commands
     bool anyMutating = false;
     for (const auto& cmd : commands) {
-        if (cmd.Kind != SaveEditKind::SavePosition && cmd.Kind != SaveEditKind::LoadPosition &&
-            cmd.Kind != SaveEditKind::Warp)
+        if (cmd.Kind != SaveEditKind::SavePosition && cmd.Kind != SaveEditKind::LoadPosition)
             anyMutating = true;
     }
-    if (anyMutating) (void)BackupSaveFilesOnceLocked();
+    if (anyMutating && !BackupSaveFilesOnceLocked()) {
+        SaveEditor.Snapshot = snap;
+        SaveEditor.Status = "Save backup failed. No queued edits applied. Check storage and try again.";
+        return;
+    }
 
     for (const auto& cmd : commands) {
         if (cmd.OriginSave != save || cmd.OriginFile != snap.File || cmd.OriginEntrance != snap.Entrance) {

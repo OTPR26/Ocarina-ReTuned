@@ -22,6 +22,8 @@ def verified_game_image(manifest):
     proof = manifest['randomizer_proof']
     layout = json.dumps(proof.get('seed_layout'), sort_keys=True, separators=(',', ':')).encode()
     approved_images = {
+        '7dc6bd55508a735779c6ebbaf27e89dbca4164f12a36685222567bc0370d62a2': (
+            '67901c4228e235e8b536a72fd963a019d5a9ed708a139db881fcbbe0b8756070',),
         '48bbecd347a93ad7247b8285f092b11892188a9ff185604861f9383d53a0a8e1': (
             '08d6e235b6d948013b598fe44dd4aa8db9c0cc9756b1df692b59fcb6d125b206',
             '875eb76cd4084d2566ac5e772e2b1282962ad37ae26a8ef29bd100e86bda7010'),

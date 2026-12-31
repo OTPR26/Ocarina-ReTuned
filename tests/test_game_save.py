@@ -45,7 +45,13 @@ int main(){using namespace RetunedFrontend;
             subprocess.run([compiler,'-std=c++20','-I'+str(folder),'-I'+str(ROOT/'tools/frontend'),str(folder/'menu.cpp'),'-o',str(output)],check=True,capture_output=True)
             subprocess.run([str(output)],check=True)
 
+    def test_current_settings_panel(self):
+        self.check_staging((ROOT/'tools/frontend/panel_draw.cpp.inc').read_text())
+
     def test_staging_retains_device_controls_and_is_idempotent(self):
+        self.check_staging('      case SettingsPage::General: {\nDrawPlatformDisplaySettings();\nAndroidAndDuoControls();\n')
+
+    def check_staging(self, panel):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
             frame=root/'tools/oot3d/native_game_runtime/oot3d_native_a32_window_frame.cpp'
@@ -53,7 +59,7 @@ int main(){using namespace RetunedFrontend;
             frame.write_text('RouteSettingsButton();\n  if (!inputTimeline.Enabled()) {\nObserveNativeA32PolledButton();\n}\n')
             graphics=root/'runtime/three_ds_recomp/src/fast/oot3d/graphics_settings_window.cpp'
             graphics.parent.mkdir(parents=True)
-            graphics.write_text('      case SettingsPage::General: {\nDrawPlatformDisplaySettings();\nAndroidAndDuoControls();\n')
+            graphics.write_text(panel)
             gui=root/'runtime/three_ds_recomp/src/fast/Fast3dGui.cpp'
             gui.parent.mkdir(parents=True,exist_ok=True)
             gui.write_text('/* existing GUI */\n')
@@ -66,7 +72,10 @@ int main(){using namespace RetunedFrontend;
             self.assertEqual(first,(frame.read_text(),graphics.read_text()))
             self.assertLess(first[0].index('RouteSettingsButton'),first[0].index('GameSave.Take'))
             self.assertLess(first[0].index('GameSave.Take'),first[0].index('ObserveNativeA32PolledButton'))
-            self.assertIn('AndroidAndDuoControls();',first[1])
+            if 'AndroidAndDuoControls();' in panel:
+                self.assertIn('AndroidAndDuoControls();',first[1])
+            else:
+                self.assertIn(panel, first[1])
             self.assertEqual(first[1].count('DrawDualGameSave('),1)
 
             self.assertIn('DrawDualGameSave(RetunedFrontend::ProbeGuestDualActive.load(),', first[1])

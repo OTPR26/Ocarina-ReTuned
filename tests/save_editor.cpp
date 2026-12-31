@@ -183,6 +183,17 @@ int main() {
     { std::ofstream f(tmpDir / "save00.bin", std::ios::binary); f << "SAVE"; }
     SetSaveEditorBackupDirectory(tmpDir);
     SaveEditor.Options.BackupBeforeEdits = true;
+    // A file where the backup directory belongs forces a real filesystem failure.
+    { std::ofstream blocker(tmpDir / "editor-backups"); blocker << "blocked"; }
+    const auto before = m.Data;
+    QueueSaveEdit({SaveEditKind::SetSkulltulas, 0, 0, 0, 75, 0, 0, 0});
+    UpdateSaveEditorImpl(m, kPlay, kSave, true, 0, noWarp);
+    assert(m.Data == before && !SaveEditor.BackedUpThisSession);
+    assert(SaveEditor.Status.find("backup failed") != std::string::npos);
+    assert(SaveEditor.Pending.empty());
+    std::filesystem::remove(tmpDir / "editor-backups");
+    UpdateSaveEditorImpl(m, kPlay, kSave, true, 0, noWarp);
+    assert(m.Data == before);
     QueueSaveEdit({SaveEditKind::SetSkulltulas, 0, 0, 0, 75, 0, 0, 0});
     UpdateSaveEditorImpl(m, kPlay, kSave, true, 0, noWarp);
     assert(SaveEditor.BackedUpThisSession);

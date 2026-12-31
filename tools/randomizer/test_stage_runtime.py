@@ -8,6 +8,28 @@ from stage_runtime import stage_runtime, digest
 
 
 class RetentionTests(unittest.TestCase):
+    def test_recipe_rejects_stale_artifacts_and_receipt(self):
+        from unittest.mock import patch
+        import stage_recipe as recipe
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            names = ('hud.elf', 'hud.ips', 'runtime.elf')
+            for name in names:
+                (root / name).write_text(name)
+            hashes = [digest(root / name) for name in names]
+            receipt = root / 'runtime-receipt.json'
+            receipt.write_text(json.dumps({'hud_sha256': hashes[0], 'elf_sha256': hashes[2]}))
+            with patch.multiple(recipe, HUD=hashes[0], IPS=hashes[1], RUNTIME=hashes[2]):
+                recipe.verify_recipe(root)
+                for name in names:
+                    (root / name).write_text('stale')
+                    with self.assertRaisesRegex(ValueError, name):
+                        recipe.verify_recipe(root)
+                    (root / name).write_text(name)
+                receipt.write_text('{}')
+                with self.assertRaisesRegex(ValueError, 'receipt'):
+                    recipe.verify_recipe(root)
+
     def test_relocation_reuse_and_original_build_removal(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
