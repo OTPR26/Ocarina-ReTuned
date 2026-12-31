@@ -31,12 +31,14 @@ def apply(engine):
 #ifdef RETUNED_SWITCH_DEKO
     if (auto settingsWindow = GetGuiWindow("OOT3D Graphics")) settingsWindow->ToggleVisibility();
 #elif defined(ENABLE_OOT3D_VULKAN)''')
-    if '#if defined(__SWITCH__)\n            ImGui::TextDisabled("Minus' not in gui.read_text():
+    if ('#if defined(__SWITCH__)\n            ImGui::TextDisabled("Minus' not in gui.read_text()
+            and '#else\n            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma: settings");' in gui.read_text()):
         replace(gui, '#else\n            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma: settings");',
             '#elif defined(RETUNED_SWITCH_DEKO)\n            ImGui::TextDisabled("Minus: settings. B: back.");\n#else\n            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma: settings");')
     panel = runtime / 'src/fast/oot3d/graphics_settings_window.cpp'
-    replace(panel, '      case SettingsPage::Graphics:\n        if(!mobile)DrawPresetSelector();',
-        '''      case SettingsPage::Graphics:
+    if '#ifdef RETUNED_SWITCH_DEKO' not in panel.read_text():
+        replace(panel, '      case SettingsPage::Graphics:\n        if(!mobile)DrawPresetSelector();',
+            '''      case SettingsPage::Graphics:
 #ifdef RETUNED_SWITCH_DEKO
         DrawSettingsSections({&GraphicsSettingsPanel::DrawMotionSettings});
         drawTabs("Camera");
@@ -44,8 +46,8 @@ def apply(engine):
         ImGui::SeparatorText("Custom textures");DrawTextureSettings();
 #else
         if(!mobile)DrawPresetSelector();''')
-    replace(panel, '            DrawLightingTab(lighting);\n        }\n        break;',
-        '            DrawLightingTab(lighting);\n        }\n#endif\n        break;')
+        replace(panel, '            DrawLightingTab(lighting);\n        }\n        break;',
+            '            DrawLightingTab(lighting);\n        }\n#endif\n        break;')
     categories = runtime / 'include/fast/oot3d/retuned_settings_pages.h'
     replace(categories, ' if(page==SettingsPage::Touch)return touch;',
         '#ifdef RETUNED_SWITCH_DEKO\n if(page==SettingsPage::Touch||page==SettingsPage::Advanced)return false;\n#endif\n if(page==SettingsPage::Touch)return touch;')
@@ -55,8 +57,12 @@ def apply(engine):
         '#ifdef RETUNED_SWITCH_DEKO\n    if(true) { // SD-card pack controls; no desktop path editor or dump tools.\n#else\n    if(RetunedFrontend::MobileSettingsPlatform()) {\n#endif')
     replace(textures, '        if(RetunedFrontend::TelevisionPlatform())\n',
         '#ifdef RETUNED_SWITCH_DEKO\n        ImGui::TextWrapped("Uses the texture folder configured during desktop preparation. Copy your pack to that folder on the SD card, then reload textures.");\n#else\n        if(RetunedFrontend::TelevisionPlatform())\n')
-    replace(textures, '        auto& packs=::Oot3d::Renderer::AzaharTexturePackRuntime::Instance();',
-        '#endif\n        auto& packs=::Oot3d::Renderer::AzaharTexturePackRuntime::Instance();')
+    if '        ImGui::PopStyleColor();\n        auto& packs=::Oot3d::Renderer::AzaharTexturePackRuntime::Instance();' in textures.read_text():
+        replace(textures, '        ImGui::PopStyleColor();\n        auto& packs=::Oot3d::Renderer::AzaharTexturePackRuntime::Instance();',
+            '#endif\n        ImGui::PopStyleColor();\n        auto& packs=::Oot3d::Renderer::AzaharTexturePackRuntime::Instance();')
+    else:
+        replace(textures, '        auto& packs=::Oot3d::Renderer::AzaharTexturePackRuntime::Instance();',
+            '#endif\n        auto& packs=::Oot3d::Renderer::AzaharTexturePackRuntime::Instance();')
     replace(gui, '        RetunedFrontend::SettingsNav.Begin(RetunedFrontend::TelevisionPlatform());',
         '#ifdef RETUNED_SWITCH_DEKO\n        RetunedFrontend::SettingsNav.Begin(true);\n#else\n        RetunedFrontend::SettingsNav.Begin(RetunedFrontend::TelevisionPlatform());\n#endif')
     display = runtime / 'src/fast/oot3d/graphics_settings_display_panel.cpp'
@@ -73,7 +79,7 @@ def apply(engine):
     if (switchRate) ImGui::TextWrapped("Interpolated 60 FPS. Performance on physical Switch hardware is unverified; use 30 FPS if frame pacing suffers.");
     int switchScale = settings.InternalResolutionScale < 0.85F ? 0 : 1;
     if (ImGui::Combo("Internal resolution", &switchScale,
-            "2x — 480p (performance)\\0" "3x — 720p (default)\\0")) {
+            "2x - 480p (performance)\\0" "3x - 720p (default)\\0")) {
         settings.InternalResolutionScale = switchScale ? 1.0F : (2.0F / 3.0F);
         changed = true;
     }

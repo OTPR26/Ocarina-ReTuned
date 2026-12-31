@@ -19,35 +19,28 @@
         ImGui::PushFont(ImGui::GetFont());
         ImGui::SetNextWindowPos(viewport->WorkPos,ImGuiCond_Always);
         ImGui::SetNextWindowSize(viewport->WorkSize,ImGuiCond_Always);
-        if(RetunedFrontend::MobileSettingsPlatform()){
-            ImGui::GetStyle().FramePadding.y=std::max(ImGui::GetStyle().FramePadding.y,12.f*scale);
-            ImGui::GetStyle().WindowPadding.x=std::max(ImGui::GetStyle().WindowPadding.x,40.f*scale);
-        }
+        const float rootPadX=std::max(34.f*scale,ImGui::GetStyle().WindowPadding.x);
+        const float rootPadY=std::max(22.f*scale,ImGui::GetStyle().WindowPadding.y);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(rootPadX,rootPadY));
         constexpr auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoDocking;
-        if(ImGui::Begin("Ocarina ReTuned / Settings",nullptr,flags)) {
+        if(ImGui::Begin("Settings",nullptr,flags)) {
+            ImGui::PopStyleVar();
+            ImGui::SetWindowFontScale(1.12f);
+            if(RetunedFrontend::InterfaceHeadingFont)ImGui::PushFont(RetunedFrontend::InterfaceHeadingFont);
+            ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_Text),"Settings");
+            if(RetunedFrontend::InterfaceHeadingFont)ImGui::PopFont();
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark),"Ocarina ReTuned");
-            ImGui::SameLine();ImGui::TextUnformatted(" / Settings");
-            ImGui::SameLine(std::max(ImGui::GetCursorPosX(),ImGui::GetWindowWidth()-ImGui::GetFontSize()*8));
-            const float headerButtonHeight=RetunedFrontend::MobileSettingsPlatform()?std::max(ImGui::GetFrameHeight(),44.f*scale):0.f;
-            if(ImGui::Button(RetunedFrontend::StartupVisible?"Back":"Resume",ImVec2(ImGui::GetFontSize()*6,headerButtonHeight)))SetVisibility(false);
-#if defined(__SWITCH__)
-            ImGui::TextDisabled("Minus or L3 + R3: settings. B: categories, then close.");
-#elif defined(__APPLE__)
-            if(RetunedFrontend::TelevisionPlatform())ImGui::TextDisabled("Remote Back / B: categories, then close. View / Minus or L3 + R3: settings.");
-            else if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Command + comma, F1, Select / View / Minus, or L3 + R3: settings");
-#else
-            if(!RetunedFrontend::TouchPlatform())ImGui::TextDisabled("Control + comma, F1, Select / View / Minus, or L3 + R3: settings");
-#endif
-            ImGui::Separator();
-            ImGui::BeginChild("##UnifiedContents",ImVec2(0,-ImGui::GetFontSize()*2.2f));mPanel.Draw();ImGui::EndChild();
-            ImGui::Spacing();
-            const char* footerHint=RetunedFrontend::TelevisionPlatform()
-                ?"Directions: move. Right / Click / A: enter page. Left / Back / B: categories. Back / B again: close."
-                :RetunedFrontend::SwitchPlatform()
-                ?"Settings save automatically. Use your controller to navigate; B returns to categories."
-                :"Settings save automatically. Tap an option or use your controller.";
-            ImGui::TextDisabled("%s",footerHint);
+            const char* hint="L / R: Tabs   Stick / D-pad: Move   Right / A: Edit   B: Back";
+            const float hintW=ImGui::CalcTextSize(hint).x;
+            const float availRight=ImGui::GetWindowContentRegionMax().x;
+            if(availRight-hintW>ImGui::GetItemRectMax().x-ImGui::GetWindowPos().x+24.f) {
+                ImGui::SameLine(availRight-hintW);
+                ImGui::TextDisabled("%s",hint);
+            }
+            ImGui::Dummy(ImVec2(0,std::max(8.f,6.f*scale)));
+            ImGui::BeginChild("##UnifiedContents",ImVec2(0,0),false);mPanel.Draw();ImGui::EndChild();
+        } else {
+            ImGui::PopStyleVar();
         }
         ImGui::End();ImGui::GetStyle()=previous;ImGui::GetIO().FontGlobalScale=previousFontScale;ImGui::PopFont();
         RetunedFrontend::SettingsNav.End();

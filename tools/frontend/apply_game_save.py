@@ -41,8 +41,18 @@ def apply(engine):
     marker = '#include "fast/oot3d/retuned_game_save.h"\n'
     if marker not in gui.read_text():
         gui.write_text(marker + gui.read_text())
-    graphics.write_text(re.sub(r'        RetunedFrontend::DrawDualGameSave\([^\n]+\);\n', '', graphics.read_text()))
-    edit(graphics, '      case SettingsPage::General: {\n',
-         '      case SettingsPage::General: {\n'
-         '        RetunedFrontend::DrawDualGameSave(' + dual_active + ',!RetunedFrontend::StartupVisible);\n')
-
+    # The two-pane menu owns the call. Only substitute the platform capability.
+    source = graphics.read_text()
+    call = 'RetunedFrontend::DrawDualGameSave(' + dual_active + ', !RetunedFrontend::StartupVisible);'
+    pattern = r'RetunedFrontend::DrawDualGameSave\([^;\n]+\);'
+    if source.count('RetunedFrontend::DrawDualGameSave(') == 1:
+        updated, count = re.subn(pattern, call, source)
+        if count != 1:
+            raise ValueError('Unexpected dual-screen save control')
+        graphics.write_text(updated)
+    elif 'RetunedFrontend::DrawDualGameSave(' not in source and 'case SettingsPage::General: {' in source:
+        # Previously staged single-pane panels.
+        anchor = '      case SettingsPage::General: {\n'
+        edit(graphics, anchor, anchor + '        ' + call + '\n')
+    else:
+        raise ValueError('Expected exactly one dual-screen save control')

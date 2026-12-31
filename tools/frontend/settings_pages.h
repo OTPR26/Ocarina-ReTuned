@@ -2,7 +2,7 @@
 #pragma once
 #include <array>
 namespace RetunedFrontend {
-enum class SettingsPage { General, Controls, Touch, Graphics, Audio, Hud, QualityOfLife, About, SaveStates, Advanced, SaveFiles, Mods, Cheats, Randomizer };
+enum class SettingsPage { General, Controls, Touch, Graphics, Audio, Hud, QualityOfLife, About, SaveStates, Advanced, SaveFiles, Mods, Cheats, Progress, Randomizer };
 struct SettingsCategory { SettingsPage Page; const char* Label; const char* Description; };
 inline constexpr std::array SettingsCategories{
  SettingsCategory{SettingsPage::General,"General","Make Ocarina ReTuned comfortable on your screen."},
@@ -12,7 +12,8 @@ inline constexpr std::array SettingsCategories{
  SettingsCategory{SettingsPage::Audio,"Audio","Sound and volume."},
  SettingsCategory{SettingsPage::Hud,"HUD","Adjust the HUD while keeping your chosen layout."},
  SettingsCategory{SettingsPage::QualityOfLife,"Quality of life","Small changes for a more comfortable adventure."},
- SettingsCategory{SettingsPage::Cheats,"Cheats","Optional resource cheats and inventory amounts."},
+ SettingsCategory{SettingsPage::Cheats,"Editor","Live cheats, Save Editor, item grants, and Better Warp."},
+ SettingsCategory{SettingsPage::Progress,"Progress","Live completion checklist for your current save."},
  SettingsCategory{SettingsPage::Mods,"Models","Player appearance and imported models."},
  SettingsCategory{SettingsPage::Randomizer,"Randomizer","Set up a new randomized adventure and view your current seed."},
  SettingsCategory{SettingsPage::SaveStates,"Save states","Manage save states."},

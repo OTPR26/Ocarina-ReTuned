@@ -222,6 +222,11 @@ jobs:
           proof['elf_sha256'] = hashlib.sha256((recipe/'runtime.elf').read_bytes()).hexdigest()
           (recipe/'runtime-receipt.json').write_text(json.dumps(proof, indent=2)+'\n')
           PYTHON
+          PYTHONPATH=tools/randomizer python3 - <<'PYTHON'
+          from pathlib import Path
+          from stage_recipe import verify_recipe
+          verify_recipe(Path("artifacts/randomizer"))
+          PYTHON
           (cd artifacts && sha256sum */hud.elf */hud.ips randomizer/runtime.elf randomizer/runtime-receipt.json > SHA256SUMS)
       - uses: actions/upload-artifact@v7
         with:

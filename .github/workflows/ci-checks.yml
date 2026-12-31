@@ -42,6 +42,7 @@ jobs:
           for src in \
             tests/cheats.cpp \
             tests/duo_game_display.cpp \
+            tests/game_icons.cpp \
             tests/game_save.cpp \
             tests/lower_equipment.cpp \
             tests/manual_jump_hud.cpp \
@@ -54,7 +55,9 @@ jobs:
             tests/pause_close.cpp \
             tests/randomizer_menu.cpp \
             tests/reframed_scissor.cpp \
+            tests/reframed_touch.cpp \
             tests/render_resolution.cpp \
+            tests/save_editor.cpp \
             tests/save_sync.cpp \
             tests/screen_layout.cpp \
             tests/screen_mode_policy.cpp \

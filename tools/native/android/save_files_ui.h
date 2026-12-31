@@ -14,7 +14,6 @@ inline void OpenAndroidSaveFiles(const char* action){
  env->DeleteLocalRef(value);env->DeleteLocalRef(type);env->DeleteLocalRef(activity);
 }
 inline void DrawAndroidRomPreparation(){
- ImGui::SeparatorText("Game preparation");
  ImGui::TextWrapped("Prepare your ROM again to apply the latest game fixes and features. Your saves, settings, and textures are preserved.");
  ImGui::BeginDisabled(!StartupVisible);
  if(ImGui::Button("Update game preparation")){
@@ -30,7 +29,6 @@ inline void DrawAndroidRomPreparation(){
  if(!StartupVisible)ImGui::TextWrapped("Save your game and reopen the app, then choose this option before starting gameplay.");
 }
 inline void DrawAndroidGraphicsDriver(){
- ImGui::SeparatorText("Graphics driver");
  auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());auto activity=static_cast<jobject>(SDL_AndroidGetActivity());
  if(!env||!activity)return;
  auto type=env->GetObjectClass(activity);
@@ -52,7 +50,6 @@ inline void DrawAndroidGraphicsDriver(){
  env->DeleteLocalRef(type);env->DeleteLocalRef(activity);
 }
 inline void DrawAndroidMods(){
- ImGui::SeparatorText("Player appearance");
  ImGui::TextWrapped("Import human player-model PAKs for child or adult Link, or restore the original model.");
  ImGui::BeginDisabled(!StartupVisible);
  if(ImGui::Button("PAK Importer")){

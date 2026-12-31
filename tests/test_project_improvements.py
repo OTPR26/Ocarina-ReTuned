@@ -31,8 +31,8 @@ class ProjectImprovementTests(unittest.TestCase):
     def test_project_metadata_matches_version_manifest(self):
         version = project_metadata.app_version()
         build = project_metadata.app_build()
-        self.assertEqual(version, '1.1.1')
-        self.assertEqual(build, 34)
+        self.assertEqual(version, '1.2.0')
+        self.assertEqual(build, 35)
         self.assertEqual(len(project_metadata.triaevum_revision()), 40)
         self.assertGreaterEqual(project_metadata.default_jobs(), 2)
         self.assertLessEqual(project_metadata.default_jobs(), 16)
@@ -675,6 +675,23 @@ class ProjectImprovementTests(unittest.TestCase):
         self.assertIn('friendly_model_error', source)
         self.assertIn('Model package exceeds 32 MiB', source)
         self.assertIn('unsupported rig', source)
+
+    def test_android_low_memory_advisory(self):
+        sys.path.insert(0, str(ROOT / 'tools/native/android'))
+        import rom_preparation
+        gib = 1024 ** 3
+        # 4 GB device (~3.6 GiB reported) triggers total-RAM advisory
+        msg_4g = rom_preparation.low_memory_advisory(int(3.6 * gib), int(0.8 * gib))
+        self.assertIsNotNone(msg_4g)
+        self.assertIn('4 GB', msg_4g)
+        # 8 GB device with low available RAM (< 1.2 GiB) triggers available-RAM advisory
+        msg_low_avail = rom_preparation.low_memory_advisory(int(8.0 * gib), int(0.9 * gib))
+        self.assertIsNotNone(msg_low_avail)
+        self.assertIn('currently available', msg_low_avail)
+        # 8 GB device with plenty of available RAM shows no advisory
+        self.assertIsNone(rom_preparation.low_memory_advisory(int(8.0 * gib), int(4.0 * gib)))
+        # Unknown memory (0, 0) shows no spurious advisory
+        self.assertIsNone(rom_preparation.low_memory_advisory(0, 0))
 
 
 if __name__ == '__main__':

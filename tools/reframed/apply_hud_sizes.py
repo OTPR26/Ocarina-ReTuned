@@ -14,6 +14,30 @@ static float NativeHud_GroupScale(u32 group) {
     if (sNativeHudDualMenuLayout || (sNativeHudOcarinaLayout && group == 1)) return 1.0f;
     return sNativeHudGroupScale[group] / 100.0f;
 }
+static void NativeHud_TightenActionDiamond(void) {
+    /* Match Project Restoration / Twilight Princess HD compact diamond spacing
+     * (R = 13.5px on 16px circles, R/D = 0.844, anchored at top-right bounds). */
+    const u8 remakeSwap = HudPreset_Get() == 1 && !sNativeHudDualMenuLayout && !sNativeHudOcarinaLayout;
+    if (!sManualJumpBumper) {
+        NativeHud_TranslateQuad(2, 3.5f, 0.0f);   /* X base */
+        NativeHud_TranslateQuad(6, 3.5f, 0.0f);   /* X item */
+        NativeHud_TranslateQuad(28, 3.5f, 0.0f);  /* X ammo */
+    }
+    NativeHud_TranslateQuad(1, 3.5f, -7.0f);      /* B base */
+    NativeHud_TranslateQuad(3, 7.0f, -3.5f);      /* Y base */
+    if (remakeSwap) {
+        NativeHud_TranslateQuad(5, 7.0f, -3.5f);  /* Sword at Y */
+        NativeHud_TranslateQuad(7, 3.5f, -7.0f);  /* Y item at B */
+        NativeHud_TranslateQuad(29, 3.5f, -7.0f); /* Y ammo at B */
+    } else {
+        NativeHud_TranslateQuad(5, 3.5f, -7.0f);  /* Sword at B */
+        NativeHud_TranslateQuad(7, 7.0f, -3.5f);  /* Y item at Y */
+        NativeHud_TranslateQuad(29, 7.0f, -3.5f); /* Y ammo at Y */
+    }
+    if (sNativeHudDualMenuLayout) {
+        NativeHud_TranslateQuad(0, 0.0f, -3.5f);  /* East A base in dual menu */
+    }
+}
 static void NativeHud_ScaleGroups(void) {
     if (sNativeHudDualMenuLayout) return;
     const float dpad = NativeHud_GroupScale(0);
@@ -44,7 +68,7 @@ static void NativeHud_ScaleGroups(void) {
     else:
         text = replace_once(text, marker, helper + marker)
     marker = '    if (sNativeHudScalePercent == 100) {'
-    text = replace_once(text, marker, '    NativeHud_ScaleGroups();\n' + marker)
+    text = replace_once(text, marker, '    NativeHud_TightenActionDiamond();\n    NativeHud_ScaleGroups();\n' + marker)
     marker = 'static u32 NativeHud_UvHash(void) {'
     exports = '''u32 NativeHud_GetGroupScale(u32 group) {
     return group < 2 ? sNativeHudGroupScale[group] : 100;
@@ -60,6 +84,8 @@ void NativeHud_SetGroupScale(u32 group, u32 percent) {
     text = replace_once(text, marker, exports + marker)
     text = replace_once(text, '        const float hudScale = NativeHud_GetScale();',
                         '        const float hudScale = NativeHud_GetScale() * NativeHud_GroupScale(1);')
+    text = replace_once(text, '        float targetCenterY = (isActionText ? 40.0f : 37.0f) * hudScale;',
+                        '        float targetCenterY = (isActionText ? 36.5f : 33.5f) * hudScale;')
     text = text.replace('if (!sNativeHudDualMenuLayout && !sNativeHudOcarinaLayout) {\n        // Restoration-sized gameplay cluster; retain the menu diagrams.',
                         'if (!sNativeHudDualMenuLayout) {\n        // Restoration-sized gameplay cluster; retain the menu diagrams.')
     text = text.replace('        NativeHud_ScaleQuadRange(8, 12, 40.0f, 78.5f, 0.65f);',

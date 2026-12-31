@@ -1,13 +1,25 @@
-    ImGui::TextDisabled("Select a binding, then press the button or key to use.");
-    DrawBindings();
-    ImGui::Spacing();
-    if (ImGui::CollapsingHeader("Camera and aiming")) {
-      DrawFreeCamera();DrawNativeAim();
-      if(mTopScreen)DrawTopScreenStickAiming(mTopDraft);
+    switch (RetunedFrontend::ActiveControlsSection) {
+      case 1:
+        if (mTopScreen) DrawFreeCamera();
+        DrawNativeAim();
+        if (mTopScreen) DrawTopScreenStickAiming(mTopDraft);
+        break;
+      case 2:
+        DrawDevices();
+        DrawControllerSelection();
+        DrawAnalog();
+        DrawCalibration();
+        break;
+      case 3:
+        DrawProfile();
+        break;
+      default:
+        DrawBindings();
+        if (mTopScreen) {
+          RetunedFrontend::SectionHeading("MENU SHORTCUTS");
+          DrawTopScreenActionBindings(mTopDraft);
+          RetunedFrontend::SectionHeading("ADDITIONAL GAMEPLAY CONTROLS");
+          DrawTopScreenGameplay(mTopDraft);
+        }
+        break;
     }
-    if (ImGui::CollapsingHeader("Devices and calibration")) {
-      DrawDevices();DrawControllerSelection();DrawAnalog();DrawCalibration();
-    }
-    if (mTopScreen && ImGui::CollapsingHeader("Menu shortcuts"))DrawTopScreenActionBindings(mTopDraft);
-    if (mTopScreen && ImGui::CollapsingHeader("Additional gameplay controls"))DrawTopScreenGameplay(mTopDraft);
-    if (ImGui::CollapsingHeader("Control presets"))DrawProfile();

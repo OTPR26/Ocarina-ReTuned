@@ -34,23 +34,13 @@ def apply(engine):
     text=text[:body]+'\n'+Path(__file__).with_name('mobile_textures.cpp.inc').read_text()+'''#if !defined(__SWITCH__) && !defined(__IOS__) && !defined(__ANDROID__)
 #if defined(__APPLE__)
     {
-        const char* memoryMode=settings.AdaptiveTextureMemory?"Automatic":"Off";
-        if(ImGui::BeginCombo("Adaptive texture memory",memoryMode)) {
-            if(ImGui::Selectable("Automatic",settings.AdaptiveTextureMemory)) {
-                settings.AdaptiveTextureMemory=true;
-                SynchronizeDirectoryInputs(settings,state);
-                ImGui::EndCombo();
-                return true;
-            }
-            if(ImGui::Selectable("Off",!settings.AdaptiveTextureMemory)) {
-                settings.AdaptiveTextureMemory=false;
-                SynchronizeDirectoryInputs(settings,state);
-                ImGui::EndCombo();
-                return true;
-            }
-            ImGui::EndCombo();
+        if(RetunedFrontend::Toggle("Adaptive texture memory",&settings.AdaptiveTextureMemory)) {
+            SynchronizeDirectoryInputs(settings,state);
+            return true;
         }
-        ImGui::TextWrapped("Automatic caps texture cache usage for unified memory. Off removes the cache limit on high-RAM Macs.");
+        ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("On caps texture cache usage for unified memory. Off removes the cache limit on high-RAM Macs.");
+        ImGui::PopStyleColor();
     }
 #endif
     if(RetunedFrontend::DrawDesktopTexturePicker(settings.LoadDirectory)) {

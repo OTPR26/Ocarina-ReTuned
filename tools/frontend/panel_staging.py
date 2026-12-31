@@ -27,7 +27,7 @@ def stage_platform_display_settings(engine):
         source = include + source
     call = '        RetunedFrontend::DrawPlatformDisplaySettings(config,RetunedFrontend::Toggle);\n'
     anchor = '        ImGui::SeparatorText("Menu");'
-    if call not in source:
+    if 'DrawPlatformDisplaySettings(' not in source:
         if source.count(anchor) != 1:
             raise ValueError('General settings Menu anchor changed')
         source = source.replace(anchor, call + anchor)
@@ -54,7 +54,7 @@ def refresh_panel_draw(engine):
         path.write_text(updated)
     stage_platform_display_settings(engine)
     include = Path(engine) / 'runtime/three_ds_recomp/include/fast/oot3d'
-    for name in ('cheats.h', 'cheats_ui.h', 'randomizer_model.h', 'randomizer_ui.h'):
+    for name in ('cheats.h', 'cheats_ui.h', 'game_icons.h', 'save_editor.h', 'save_editor_ui.h', 'randomizer_model.h', 'randomizer_ui.h'):
         (include / ('retuned_' + name)).write_bytes(Path(__file__).with_name(name).read_bytes())
     source = path.read_text()
     header = '#include "fast/oot3d/retuned_cheats_ui.h"\n'

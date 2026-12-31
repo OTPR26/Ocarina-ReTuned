@@ -284,7 +284,7 @@ tasks.named("preBuild") { dependsOn("stampPreparationIdentity") }
             ET.SubElement(application, kind, {attribute('name'): name, attribute('exported'): 'false', attribute('process'): process})
     for node in list(application.findall('activity')):
         if node.get(attribute('name')) == '.GraphicsDriverActivity': application.remove(node)
-        if node.get(attribute('name')) in ('.RandomizerRestartActivity', '.GraphicsDriverPickerActivity', '.GraphicsDriverRestartActivity'):
+        if node.get(attribute('name')) in ('.SaveFilesActivity', '.RandomizerRestartActivity', '.GraphicsDriverPickerActivity', '.GraphicsDriverRestartActivity'):
             node.set(attribute('theme'), '@android:style/Theme.Translucent.NoTitleBar')
             node.set(attribute('configChanges'), 'orientation|screenSize|keyboardHidden')
     old_driver_ui = activity.parent/'GraphicsDriverActivity.java'

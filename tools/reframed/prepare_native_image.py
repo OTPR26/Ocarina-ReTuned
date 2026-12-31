@@ -349,7 +349,6 @@ def _prepare(args):
     symbols = elf_symbols(args.readelf, args.elf)
     named = {name: (address, size, kind, section) for address, size, kind, name, section in symbols}
     apply_file_selection_spacing(image, named)
-    apply_file_selection_back(image, named)
     apply_game_over_draw(image, named)
     loader, loader_size, _, loader_section = named['loader_main']
     initialize, _, _, _ = named['NativeHud_InitializeScale']

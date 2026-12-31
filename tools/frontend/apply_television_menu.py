@@ -24,7 +24,9 @@ def apply(engine):
                 RetunedFrontend::EnableMenuNavigation(RetunedFrontend::TelevisionPlatform());
             if(RetunedFrontend::NativeFrontendEnabled)
                 RetunedFrontend::UpdateMenuGamepads();
-            ImGui_ImplSDL2_NewFrame();"""+remote
+            ImGui_ImplSDL2_NewFrame();
+            if(RetunedFrontend::NativeFrontendEnabled)
+                RetunedFrontend::ApplyLeftStickMenuNav(GetAnyGuiWindowVisible() || RetunedFrontend::StartupVisible);"""+remote
     gui.write_text(text[:begin]+body+text[end:])
     anchor='            switch (sdlEvent.type) {'
     text=gui.read_text()

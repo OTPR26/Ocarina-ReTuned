@@ -1,6 +1,6 @@
   void DrawBindingGroup(const BindingGroup& group) {
     ImGui::PushID(group.Name);
-    ImGui::Spacing();ImGui::SeparatorText(group.Name);
+    RetunedFrontend::SectionHeading(group.Name);
     const float f=ImGui::GetFontSize();
     const float width=std::min(ImGui::GetContentRegionAvail().x,f*36);
     if(ImGui::BeginTable("##BindingRows",2,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_NoSavedSettings,ImVec2(width,0))) {
