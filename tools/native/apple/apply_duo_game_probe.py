@@ -7,11 +7,14 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'frontend'))
 from apply_reframed_screen_probe import apply as apply_renderer
 from apply_native_port import edit
+from apply_game_save import apply as apply_game_save
 
 
 def apply(engine):
     engine=Path(engine)
     apply_renderer(engine)
+    # The common frontend was staged before the dual-screen backend existed.
+    apply_game_save(engine)
     app=engine/'ports/apple'
     for name in ('duo_layout_observer.h','duo_layout_observer.mm','duo_game_view.mm','duo_equipment_strip.h','duo_equipment_strip.mm'):
         (app/name).write_bytes(Path(__file__).with_name(name).read_bytes())

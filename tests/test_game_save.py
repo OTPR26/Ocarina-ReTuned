@@ -90,6 +90,7 @@ int main(){using namespace RetunedFrontend;
 
             probe.write_text('// Dual-display backend was staged after the frontend.\n')
             apply(root)
+            self.assertIn('GameSave.Take(RetunedFrontend::ProbeGuestDualActive.load(),', frame.read_text())
             self.assertEqual(graphics.read_text().count('DrawDualGameSave('),1)
             self.assertIn('DrawDualGameSave(RetunedFrontend::ProbeGuestDualActive.load(),', graphics.read_text())
             dual=frame.read_text(),graphics.read_text()
