@@ -18,6 +18,8 @@ class PlatformDisplaySettingsTests(unittest.TestCase):
 #include <algorithm>
 #include <string>
 #include <vector>
+struct ImVec4 { float x, y, z, w; };
+enum ImGuiCol_ { ImGuiCol_Text, ImGuiCol_TextDisabled };
 namespace ImGui {
 inline std::vector<std::string> Labels;
 inline int NextMode=-1;
@@ -25,11 +27,28 @@ inline bool ChangePanel=false;
 inline bool Saw(const char* label){return std::find(Labels.begin(),Labels.end(),label)!=Labels.end();}
 inline void SeparatorText(const char*){}
 inline void TextWrapped(const char*,...){}
+inline void Spacing(){}
+inline const ImVec4& GetStyleColorVec4(int){static ImVec4 c{1,1,1,1};return c;}
+inline void PushStyleColor(int,const ImVec4&){}
+inline void PopStyleColor(){}
 inline bool Combo(const char* label,int* value,const char*){
  Labels.emplace_back(label);if(NextMode<0)return false;*value=NextMode;NextMode=-1;return true;
 }
 inline bool Checkbox(const char* label,bool* value){
  Labels.emplace_back(label);if(!ChangePanel)return false;*value=!*value;ChangePanel=false;return true;
+}
+}
+''')
+            (root / 'retuned_blue_style.h').write_text('''#pragma once
+#include <imgui.h>
+#include <cstring>
+namespace RetunedFrontend {
+inline void SectionHeading(const char* title,bool=false){ImGui::Labels.emplace_back(title);}
+inline bool ChoiceBar(const char* id,const char* label,bool,const char* =nullptr){
+ ImGui::Labels.emplace_back(label);
+ if(ImGui::NextMode==0 && std::strcmp(id,"##ScreenMode_Single")==0){ImGui::NextMode=-1;return true;}
+ if(ImGui::NextMode==1 && std::strcmp(id,"##ScreenMode_Dual")==0){ImGui::NextMode=-1;return true;}
+ return false;
 }
 }
 ''')

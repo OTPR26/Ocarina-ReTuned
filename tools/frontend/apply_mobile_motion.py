@@ -15,15 +15,15 @@ def apply(engine):
          '#include "oot3d_native_a32_window_shared.h"\n#include "fast/oot3d/retuned_mobile_device_motion.h"')
     if 'RetunedFrontend::SampleMobileDeviceMotion(' not in source.read_text():
         edit(source, '  controls.ObserveMotion(host.ControllerMotion);',
-             '  RetunedFrontend::SampleMobileDeviceMotion(host.ControllerMotion,\n'
-             '      config.NativeAimSource == NativeMotionSource::Automatic ||\n'
-             '      config.NativeAimSource == NativeMotionSource::ControllerMotion);\n'
+             '  RetunedFrontend::ActiveMotionSensorKind.store(\n'
+             '      RetunedFrontend::SampleMobileDeviceMotion(host.ControllerMotion,\n'
+             '          config.NativeAimSource == NativeMotionSource::Automatic ||\n'
+             '          config.NativeAimSource == NativeMotionSource::ControllerMotion ||\n'
+             '          config.NativeAimSource == NativeMotionSource::ControllerGyroscope ||\n'
+             '          config.NativeAimSource == NativeMotionSource::ControllerAccelerometer,\n'
+             '          config.ControllerEnabled ? selectedController.Controller : nullptr,\n'
+             '          RetunedFrontend::MobileMotionSourceMode.load()));\n'
              '  controls.ObserveMotion(host.ControllerMotion);')
-
-    old = '      config.NativeAimSource == NativeMotionSource::ControllerMotion);'
-    new = '      config.NativeAimSource == NativeMotionSource::ControllerMotion,\n      config.ControllerEnabled ? selectedController.Controller : nullptr);'
-    if new not in source.read_text():
-        edit(source, old, new)
     java = engine / 'ports/android/app/src/main/java/org/triaevum/android'
     if java.is_dir():
         for name in ('ControllerMotion.java','ControllerMotionState.java'):

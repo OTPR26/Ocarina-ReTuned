@@ -117,6 +117,7 @@ inline void InitializeTouch() {
  MenuSize=std::clamp(config->GetFloat("Interface.Scale",1.f),.8f,1.25f);
  Retuned::OutputVolume=Retuned::ValidVolume(config->GetFloat("Audio.Volume",1.f));
  Retuned::OutputMuted=config->GetBool("Audio.Muted",false);
+ MobileMotionSourceMode=std::clamp(config->GetInt("Controls.MobileMotionSource",0),0,2);
 }
 inline InventoryTouchSample SampleInventoryTouch(bool consume) {
  std::lock_guard lock(TouchMutex);
@@ -268,39 +269,55 @@ inline void DrawTouchSettings() {
  ImGui::TextWrapped("Drag controls to move them; pinch to resize. Single-screen and dual-screen layouts are saved separately. Map toggles the minimap without extra shoulder buttons.");
 #endif
  float size=TouchSize.load();
- if(ImGui::SliderFloat("Control size",&size,.75f,1.25f,"%.2fx"))TouchSize=size;
- commit|=ImGui::IsItemDeactivatedAfterEdit();
+ bool deact=false;
+ SectionHeading("SIZE & SENSITIVITY");
+ if(SliderRow("##TouchSize","Control size",&size,.75f,1.25f,"%.2fx",&deact))TouchSize=size;
+ commit|=deact;
+ float moveSensitivity=TouchMoveSensitivity.load(),lookSensitivity=TouchLookSensitivity.load();
+ if(SliderRow("##TouchMoveSens","Movement sensitivity",&moveSensitivity,.5f,2.f,"%.2fx",&deact))TouchMoveSensitivity=moveSensitivity;
+ commit|=deact;
+ if(SliderRow("##TouchLookSens","Camera sensitivity",&lookSensitivity,.5f,2.f,"%.2fx",&deact))TouchLookSensitivity=lookSensitivity;
+ commit|=deact;
+ float opacityPercent=TouchOpacity*100.f;
+ if(SliderRow("##TouchOpacity","Opacity",&opacityPercent,10.f,75.f,"%.0f%%",&deact))TouchOpacity=std::clamp(opacityPercent/100.f,.1f,.75f);
+ commit|=deact;
+
+ SectionHeading("OPTIONS");
  bool labels=TouchShoulderLabels.load(),drag=TouchDragLook.load();
  if(Toggle("Shoulder labels",&labels)){TouchShoulderLabels=labels;commit=true;}
  if(Toggle("Drag to look",&drag)){TouchDragLook=drag;commit=true;}
- float moveSensitivity=TouchMoveSensitivity.load(),lookSensitivity=TouchLookSensitivity.load();
- if(ImGui::SliderFloat("Movement sensitivity",&moveSensitivity,.5f,2.f,"%.2fx"))TouchMoveSensitivity=moveSensitivity;
- commit|=ImGui::IsItemDeactivatedAfterEdit();
- if(ImGui::SliderFloat("Camera sensitivity",&lookSensitivity,.5f,2.f,"%.2fx"))TouchLookSensitivity=lookSensitivity;
- commit|=ImGui::IsItemDeactivatedAfterEdit();
- ImGui::TextWrapped("Drag to look replaces the Look stick with swiping on the right side. Buttons keep priority. Individual sizes multiply Control size.");
- float opacityPercent=TouchOpacity*100.f;
- if(ImGui::SliderFloat("Opacity",&opacityPercent,10.f,75.f,"%.0f%%"))TouchOpacity=std::clamp(opacityPercent/100.f,.1f,.75f);
- commit|=ImGui::IsItemDeactivatedAfterEdit();
  if(Toggle("Floating movement stick",&floating)){TouchFloating=floating;commit=true;}
+ ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+ ImGui::TextWrapped("Drag to look replaces the Look stick with swiping on the right side. Buttons keep priority. Individual sizes multiply Control size.");
+ ImGui::PopStyleColor();
+
+ SectionHeading("FACE-BUTTON LAYOUT");
  int layout=TouchFaceLayout.load();
- if(ImGui::Combo("Face-button layout",&layout,"Nintendo\0Xbox\0GameCube\0")){TouchFaceLayout=layout;commit=true;}
+ constexpr const char* kFaceLayouts[3]{"Nintendo","Xbox","GameCube"};
+ for(int i=0;i<3;++i){
+  char fid[32];std::snprintf(fid,sizeof(fid),"##FaceLayout_%d",i);
+  if(ChoiceBar(fid,kFaceLayouts[i],layout==i)){TouchFaceLayout=i;commit=true;}
+ }
+
+ SectionHeading("HUD & EXTRA SHOULDERS");
  bool icons=TouchHudRequested.load();
  if(Toggle("Item icons on touch controls",&icons)){TouchHudRequested=icons;commit=true;}
  float iconOpacityPercent=TouchIconOpacity.load()*100.f;
- if(ImGui::SliderFloat("Item icon opacity",&iconOpacityPercent,0.f,100.f,"%.0f%%"))TouchIconOpacity=std::clamp(iconOpacityPercent/100.f,0.f,1.f);
- commit|=ImGui::IsItemDeactivatedAfterEdit();
+ if(SliderRow("##TouchIconOpacity","Item icon opacity",&iconOpacityPercent,0.f,100.f,"%.0f%%",&deact))TouchIconOpacity=std::clamp(iconOpacityPercent/100.f,0.f,1.f);
+ commit|=deact;
  bool extras=TouchExtraShoulders.load();
  if(Toggle("Show ZL / ZR",&extras)){TouchExtraShoulders=extras;commit=true;}
  if(extras) {
-  constexpr const char* labels[]={"Unassigned","A","B","X","Y","Targeting","Shield","Inventory","D-pad up","D-pad down","D-pad left","D-pad right"};
+  constexpr const char* actionNames[]={"Unassigned","A","B","X","Y","Targeting","Shield","Inventory","D-pad up","D-pad down","D-pad left","D-pad right"};
   constexpr int actions[]={-1,0,1,2,3,4,5,8,10,11,12,13};
-  auto assign=[&](const char* label,std::atomic<int>& stored){
+  auto assign=[&](const char* cid,const char* label,std::atomic<int>& stored){
    int selected=0;for(int i=0;i<12;++i)if(actions[i]==stored.load())selected=i;
-   if(ImGui::Combo(label,&selected,labels,12)){stored=actions[selected];commit=true;}
+   ImGui::TextUnformatted(label);
+   ImGui::SetNextItemWidth(-1.f);
+   if(ImGui::Combo(cid,&selected,actionNames,12)){stored=actions[selected];commit=true;}
   };
-  assign("ZL action",TouchZLAction);
-  ImGui::BeginDisabled(TouchManualJumpMode.load()!=0);assign("ZR action",TouchZRAction);ImGui::EndDisabled();
+  assign("##TouchZLAction","ZL action",TouchZLAction);
+  ImGui::BeginDisabled(TouchManualJumpMode.load()!=0);assign("##TouchZRAction","ZR action",TouchZRAction);ImGui::EndDisabled();
  }
  if(TouchManualJumpMode.load()!=0)ImGui::TextWrapped(TouchManualJumpMode.load()==2?"Manual jump: X jumps; ZR uses the X item. ZR is shown automatically.":"Manual jump: ZR jumps and is shown automatically.");
  ImGui::TextWrapped("The visibility button appears only when touch controls are enabled. It temporarily hides or restores the controls without changing this setting.");

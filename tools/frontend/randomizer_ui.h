@@ -60,11 +60,11 @@ inline void DrawRandomizerSlots(float inset) {
         ImGui::SeparatorText("Randomizer");
         if (menu.Busy) {
             ImGui::SetScrollY(0);
-            ImGui::TextWrapped("%s", menu.Status.empty() ? "Preparing Randomizer…" : menu.Status.c_str());
+            ImGui::TextWrapped("%s", menu.Status.empty() ? "Preparing Randomizer..." : menu.Status.c_str());
             const float progress = menu.PreparationPercent >= 0
                 ? static_cast<float>(menu.PreparationPercent) / 100.f
                 : -static_cast<float>(ImGui::GetTime() + 1.0);
-            const char* overlay = menu.PreparationPercent < 0 ? "Preparing…" : nullptr;
+            const char* overlay = menu.PreparationPercent < 0 ? "Preparing..." : nullptr;
             ImGui::ProgressBar(progress, {-1.f, 0.f}, overlay);
             ImGui::EndChild();
             return;

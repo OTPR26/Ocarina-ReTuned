@@ -1,5 +1,6 @@
 #pragma once
 #include "fast/oot3d/retuned_cheats.h"
+#include "fast/oot3d/retuned_save_editor.h"
 #include "oot3d_native_a32_process.h"
 #include "retuned_ocarina_lifecycle.h"
 #include "fast/oot3d/retuned_game_save.h"
@@ -40,7 +41,9 @@ class Settings {
         mGroupSizes={100,100};mGroupSizesApplied={0,0};
         {
             std::lock_guard cheatsLock(Cheats.Mutex);
+            std::lock_guard seLock(SaveEditor.Mutex);
             Cheats.Snapshot={};Cheats.Edit={};Cheats.Message.clear();Cheats.Options={};
+            SaveEditor.Snapshot={};SaveEditor.Pending.clear();SaveEditor.Status.clear();SaveEditor.Options={};
             const auto config=Ship::Context::GetRawInstance()->GetConfig()->GetNestedJson();
             if(config.contains("Cheats")&&config["Cheats"].is_object()) {
                 const auto& saved=config["Cheats"];
@@ -50,6 +53,15 @@ class Settings {
                 if(saved.contains("ammo")&&saved["ammo"].is_array()&&saved["ammo"].size()==Cheats.Options.Ammo.size())
                     for(size_t i=0;i<Cheats.Options.Ammo.size();++i)
                         Cheats.Options.Ammo[i]=saved["ammo"][i].is_boolean()&&saved["ammo"][i].get<bool>();
+                SaveEditor.Options.MoonJump=enabled("moon_jump");
+                SaveEditor.Options.InfiniteSmallKeys=enabled("infinite_keys");
+                SaveEditor.Options.FreezeTimers=enabled("freeze_timers");
+                SaveEditor.Options.FreezeTime=enabled("freeze_time");
+                SaveEditor.Options.UnbreakableKnife=enabled("unbreakable_knife");
+                if(saved.contains("heart_cap")&&saved["heart_cap"].is_number_integer())
+                    SaveEditor.Options.HeartCap=std::clamp(saved["heart_cap"].get<int>(),0,2);
+                if(saved.contains("backup_before_edits")&&saved["backup_before_edits"].is_boolean())
+                    SaveEditor.Options.BackupBeforeEdits=saved["backup_before_edits"].get<bool>();
             }
         }
         try {
@@ -132,7 +144,7 @@ class Settings {
         if(!PersistLocked(mValues,mManualJump,mHudPreset,changed))return;
         mGroupSizes=changed;mError.clear();
     }
-    void Apply(Oot3dNativeGame::NativeA32Process& process) {
+    void Apply(Oot3dNativeGame::NativeA32Process& process,uint32_t hidButtons=0) {
         std::lock_guard lock(mMutex);
         auto& memory=process.Memory();
         uint8_t touchPause=0,touchInstrument=0;
@@ -140,9 +152,9 @@ class Settings {
             memory.Read8(NativeTouchHud.PauseLayout,&touchPause) &&
             memory.Read8(NativeTouchHud.OcarinaLayout,&touchInstrument);
         TouchGuestInventory=touchLayoutKnown && touchPause!=0;
-        if(!mReady){GameSave.SetAvailable(false);GameSave.SetDialog(false);NativeLowerUiReady=false;InvalidateCheats();return;}
+        if(!mReady){GameSave.SetAvailable(false);GameSave.SetDialog(false);NativeLowerUiReady=false;InvalidateCheats();InvalidateSaveEditor();return;}
         uint32_t context=0;
-        if(!memory.Read32(mBridge.at("context_pointer").get<uint32_t>(),&context) || !context){GameSave.SetAvailable(false);GameSave.SetDialog(false);NativeLowerUiReady=false;InvalidateCheats();return;}
+        if(!memory.Read32(mBridge.at("context_pointer").get<uint32_t>(),&context) || !context){GameSave.SetAvailable(false);GameSave.SetDialog(false);NativeLowerUiReady=false;InvalidateCheats();InvalidateSaveEditor();return;}
         const auto save=mBridge.at("save_context").get<uint32_t>();
         uint16_t health=0;uint32_t pause=0;uint8_t type=0,subtype=0;
         const bool gameplay=memory.Read16(save+0x44,&health) && health &&
@@ -152,7 +164,21 @@ class Settings {
         uint8_t trigger=1,transition=1;uint32_t saveMode=0,saveState=0;
         const bool sceneSettled=gameplay && memory.Read8(context+0x5C2D,&trigger) && !trigger &&
             memory.Read8(context+0x7F12,&transition) && !transition;
-        UpdateCheats(memory,save,sceneSettled&&pause==2);
+        const bool liveAction=sceneSettled&&pause==2;
+        UpdateCheats(memory,save,gameplay,liveAction);
+        auto requestWarp=[&](uint32_t playState,uint16_t entrance)->bool{
+            constexpr uint32_t kRequestTransition=0x003348E8U;
+            constexpr uint32_t kPrepareTransitionEffect=0x0035DA3CU;
+            constexpr uint32_t kDirectCallReturn=0x60000000U;
+            constexpr uint32_t kTransitionTriggerStart=20U;
+            if(!memory.IsExecutable(kRequestTransition,4)||!memory.IsExecutable(kPrepareTransitionEffect,4))return false;
+            const std::array<uint32_t,3> args{playState,entrance,kTransitionTriggerStart};
+            uint32_t result=0;std::string err;
+            if(!process.InvokeFunctionWithResult(kRequestTransition,args,kDirectCallReturn,&result,&err)||result==0)return false;
+            const std::array<uint32_t,1> prepare{playState};
+            return process.InvokeFunction(kPrepareTransitionEffect,prepare,kDirectCallReturn,&err);
+        };
+        UpdateSaveEditorImpl(memory,context,save,gameplay,liveAction,hidButtons,requestWarp);
         const bool saveDialog=gameplay && pause==0 && memory.Read32(0x0050A530,&saveMode) && saveMode==2 &&
             memory.Read32(0x0050A52C,&saveState) && saveState<=1;
         NativeLowerUiReady=LowerUiSettled(pause,sceneSettled,saveDialog);
@@ -259,66 +285,82 @@ class Panel final:public Fast::Oot3d::GraphicsSettingsPanelTab {
         auto& settings=Current();
         if(!settings.Error().empty())ImGui::TextWrapped("%s",settings.Error().c_str());
         ImGui::BeginDisabled(!settings.Ready());
-        auto combo=[&](size_t index,const char* label,const char* choices,const char* help){
+        auto choiceList=[&](size_t index,const char* label,std::initializer_list<const char*> options,const char* help,bool first=false){
+            SectionHeading(label,first);
+            if(help && *help){
+                ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped("%s",help);
+                ImGui::PopStyleColor();
+            }
             int value=settings.Value(index);
             if(index==2){
                 bool enabled=value==0;
                 if(Toggle("Motion aiming",&enabled))settings.Set(index,enabled?0:1);
-                ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                ImGui::TextWrapped("%s",help);
-                ImGui::PopStyleColor();
-                ImGui::Spacing();
                 return;
             }
-            ImGui::TextUnformatted(label);ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x,ImGui::GetFontSize()*24));
-            ImGui::PushID(static_cast<int>(index));
-            if(ImGui::Combo("##value",&value,choices))settings.Set(index,value);
-            ImGui::PopID();ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));ImGui::TextWrapped("%s",help);ImGui::PopStyleColor();ImGui::Spacing();
+            int i=0;
+            for(const char* opt:options){
+                char id[64];
+                std::snprintf(id,sizeof(id),"##ReframedOpt_%zu_%d",index,i);
+                if(ChoiceBar(id,opt,value==i))settings.Set(index,i);
+                ++i;
+            }
         };
         if(mPage=="Camera") {
-            combo(4,"Camera distance","75%\087.5%\0100%\0112.5%\0125%\0137.5%\0150%\0","Exploration camera; walls still limit distance.");
+            choiceList(4,"CAMERA DISTANCE",{"75%","87.5%","100%","112.5%","125%","137.5%","150%"},
+                "Exploration camera distance; walls still limit camera distance.",true);
         }else if(mPage=="Reframed controls") {
-            combo(0,"Targeting mode","Hold\0Switch\0","Choose how targeting stays active.");
-            combo(1,"First-person camera","Normal\0Inverted\0","Vertical controls for looking and aiming.");
-            combo(2,"Motion control","On\0Off\0","Motion aiming when a supported device supplies it.");
-            combo(5,"Free-camera inversion","Normal\0Invert X\0Invert Y\0Invert both\0","Right-stick exploration camera.");
+            choiceList(0,"TARGETING MODE",{"Hold","Switch"},"Choose how targeting stays active.",true);
+            choiceList(1,"FIRST-PERSON CAMERA",{"Normal","Inverted"},"Vertical controls for looking and aiming.");
+            choiceList(2,"MOTION CONTROL",{"On","Off"},"Motion aiming when a supported device supplies it.");
+            choiceList(5,"FREE-CAMERA INVERSION",{"Normal","Invert X","Invert Y","Invert both"},"Right-stick exploration camera.");
         }else if(mPage=="HUD") {
             int preset=settings.HudPreset();
-            ImGui::TextUnformatted("HUD preset");
-            ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x,ImGui::GetFontSize()*24));
+            SectionHeading("HUD PRESET",true);
             ImGui::BeginDisabled(!settings.HasHudPreset());
-            if(ImGui::Combo("##hud_preset",&preset,"ReFramed\0Remake\0"))settings.SetHudPreset(preset);
+            if(ChoiceBar("##HudPreset_0","ReFramed",preset==0))settings.SetHudPreset(0);
+            if(ChoiceBar("##HudPreset_1","Remake",preset==1))settings.SetHudPreset(1);
             ImGui::EndDisabled();
+            ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
             if(settings.HasHudPreset())
-                ImGui::TextWrapped("Remake: Ocarina left, Navi right, Item I up, and Item II down. Sword uses Y (west); the Y item uses B (south). Selecting it sets manual jump to X and moves the X item to ZR; switching back restores your previous manual jump setting.");
+                ImGui::TextWrapped("Remake: Ocarina left, Navi right, Item I up, and Item II down. Sword uses Y (west); the Y item uses B (south). Selecting it sets manual jump to X and moves the X item to ZR.");
             else ImGui::TextWrapped("Update game preparation to enable HUD presets.");
-            ImGui::Spacing();
-            combo(3,"HUD size","Hidden\075%\0100%\0125%\0","Changes gameplay HUD size independently of this menu.");
+            ImGui::PopStyleColor();
+            choiceList(3,"HUD SIZE",{"Hidden","75%","100%","125%"},"Changes gameplay HUD size independently of this menu.");
             const bool touchHudOwnsScale=TouchHudActive.load();
             ImGui::BeginDisabled(!settings.HasGroupSizes() || touchHudOwnsScale);
             for(size_t group=0;group<2;++group) {
-                int selected=(settings.GroupSize(group)-50)/25;
-                ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x,ImGui::GetFontSize()*16));
-                if(ImGui::Combo(group==0?"D-pad size":"Action-button size",&selected,
-                    "50%\075%\0100% (default)\0125%\0"))
-                    settings.SetGroupSize(group,50+selected*25);
+                SectionHeading(group==0?"D-PAD SIZE":"ACTION-BUTTON SIZE");
+                const int current=settings.GroupSize(group);
+                constexpr std::array<int,4> kSizes{50,75,100,125};
+                constexpr std::array<const char*,4> kLabels{"50%","75%","100% (default)","125%"};
+                for(int k=0;k<4;++k){
+                    char id[64];
+                    std::snprintf(id,sizeof(id),"##HudGrp_%zu_%d",group,k);
+                    if(ChoiceBar(id,kLabels[k],current==kSizes[k]))settings.SetGroupSize(group,kSizes[k]);
+                }
             }
             ImGui::EndDisabled();
+            ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
             if(touchHudOwnsScale)
-                ImGui::TextWrapped("Managed by Touch controls while Item icons on touch controls is active. Resize buttons under Settings > Touch.");
+                ImGui::TextWrapped("Managed by Touch controls while Item icons on touch controls is active. Resize buttons under Controls > Touch.");
             else
                 ImGui::TextWrapped("Adjusts each group on top of HUD size. Action buttons include ZR. Touch-control sizes are separate.");
             if(!settings.HasGroupSizes())ImGui::TextWrapped("Update game preparation to enable individual HUD sizes.");
+            ImGui::PopStyleColor();
         }else if(mPage=="Quality of life") {
-            combo(6,"Movement speed","Normal\0+10%\0+20%\0","Walking and running; other actions stay normal.");
-            combo(7,"Roll speed","Normal\0+10%\0+20%\0","Increases roll speed and distance.");
-            combo(8,"Roll recovery","Normal\0-10%\0-20%\0","Shortens the final recovery of a forward roll.");
+            choiceList(6,"MOVEMENT SPEED",{"Normal","+10%","+20%"},"Walking and running; other actions stay normal.",true);
+            choiceList(7,"ROLL SPEED",{"Normal","+10%","+20%"},"Increases roll speed and distance.");
+            choiceList(8,"ROLL RECOVERY",{"Normal","-10%","-20%"},"Shortens the final recovery of a forward roll.");
             if(settings.HasManualJump()) {
                 int jump=settings.ManualJump();
-                ImGui::TextUnformatted("Manual jump");
-                ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x,ImGui::GetFontSize()*24));
-                if(ImGui::Combo("##manual_jump",&jump,"Off\0ZR\0X\0"))settings.SetManualJump(jump);
+                SectionHeading("MANUAL JUMP");
+                ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 ImGui::TextWrapped("Jump while standing or moving on the ground. Choosing X moves its equipped item to ZR.");
+                ImGui::PopStyleColor();
+                if(ChoiceBar("##ManJump_0","Off",jump==0))settings.SetManualJump(0);
+                if(ChoiceBar("##ManJump_1","ZR",jump==1))settings.SetManualJump(1);
+                if(ChoiceBar("##ManJump_2","X",jump==2))settings.SetManualJump(2);
             }
         }
         ImGui::EndDisabled();

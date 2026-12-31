@@ -48,12 +48,17 @@ public final class SaveFiles {
     public static String status(){return status;}
     static void status(String text){status=text;}
     static void baseline(Context c,Map<String,byte[]> files){if(!prefs(c).edit().putString("baseline",SaveFilesCore.digest(files)).commit())throw new IllegalStateException("Could not save folder sync state");}
+    static final class Conflict extends IOException {
+        Conflict(){super("Both copies changed. Sync paused. Your game is using ReTuned saves.");}
+    }
+    static boolean paused(Context c){return prefs(c).getBoolean("sync-paused",false);}
     static void prepare(Context c)throws IOException {
+        if(paused(c)){status="Sync paused. Using ReTuned saves. Review in Save files.";return;}
         Uri tree=folder(c);if(tree==null){status="Using the app save folder.";return;}
         SaveDocumentStore store=new SaveDocumentStore(c,tree);Map<String,byte[]> remote=store.read(),local=SaveFilesCore.local(root(c));
         String base=prefs(c).getString("baseline","");String r=SaveFilesCore.digest(remote),l=SaveFilesCore.digest(local);
         if(r.equals(l)){baseline(c,local);status="Custom save folder is up to date.";return;}
-        if(base.isEmpty()||(!r.equals(base)&&!l.equals(base)))throw new IOException("Both app saves and folder saves changed. Open Save files and choose Use folder saves or Keep app saves.");
+        if(base.isEmpty()||(!r.equals(base)&&!l.equals(base)))throw new Conflict();
         if(r.equals(base))store.publish(local,base);
         else {
             if(remote.isEmpty())throw new IOException("The selected folder has no saves. App saves are preserved. Open Save files to choose which copy to keep.");
@@ -63,39 +68,44 @@ public final class SaveFiles {
         baseline(c,local);status="Custom save folder is up to date.";
     }
     public static void committed(Context context){
-        Context c=context.getApplicationContext();if(folder(c)==null)return;
+        Context c=context.getApplicationContext();if(paused(c)||folder(c)==null)return;
         try{
             final Map<String,byte[]> snapshot=SaveFilesCore.local(root(c));
-            WORK.execute(()->{try{Uri tree=folder(c);if(tree==null)return;SaveDocumentStore store=new SaveDocumentStore(c,tree);store.publish(snapshot,prefs(c).getString("baseline",""));baseline(c,snapshot);status="Saved to custom folder.";}catch(Exception e){status="Custom folder needs attention: "+message(e)+" App saves are safe.";}});
+            WORK.execute(()->{try{Uri tree=folder(c);if(paused(c)||tree==null)return;SaveDocumentStore store=new SaveDocumentStore(c,tree);store.publish(snapshot,prefs(c).getString("baseline",""));baseline(c,snapshot);status="Saved to custom folder.";}catch(Exception e){status="Custom folder needs attention: "+message(e)+" App saves are safe.";}});
         }catch(Exception e){status="Could not sync saves: "+message(e);}
     }
     static void useFolder(Context c,Uri tree,boolean keepApp)throws IOException {
         SaveDocumentStore store=new SaveDocumentStore(c,tree);store.probe();Map<String,byte[]> remote=store.read(),local=SaveFilesCore.local(root(c));
+        if (!remote.isEmpty() && !local.isEmpty() && !SaveFilesCore.digest(local).equals(SaveFilesCore.digest(remote)))
+            SaveFilesCore.backupConflict(new File(c.getFilesDir(),"save-conflicts"),local,remote);
         if(!keepApp&&!remote.isEmpty()){SaveFilesCore.install(root(c),remote);local=SaveFilesCore.local(root(c));}
         else if(keepApp){Map<String,byte[]> missing=new TreeMap<>(remote);for(String name:local.keySet())missing.remove(name);if(!missing.isEmpty()){SaveFilesCore.install(root(c),missing);local=SaveFilesCore.local(root(c));}}
         store.publish(local,SaveFilesCore.digest(remote));
-        if(!prefs(c).edit().putString("tree",tree.toString()).putString("baseline",SaveFilesCore.digest(local)).commit())throw new IOException("Could not retain save folder selection");
+        if(!prefs(c).edit().putString("tree",tree.toString()).remove("sync-paused").putString("baseline",SaveFilesCore.digest(local)).commit())throw new IOException("Could not retain save folder selection");
         status="Custom folder selected. Saves load before gameplay and write back after an in-game save.";
     }
     static String message(Exception e){return e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
     public static void open(android.app.Activity activity){open(activity,"");}
     public static void open(android.app.Activity activity,String action){activity.runOnUiThread(()->activity.startActivity(new Intent(activity,SaveFilesActivity.class).putExtra("return-to-caller",true).putExtra("action",action)));}
+    static void prepareForLaunch(Context context) {
+        try {
+            prepare(context);
+        } catch (Exception error) {
+            // The game reads its local saves. Block write-back until the player
+            // explicitly resolves a conflict, even after a process restart.
+            if (error instanceof Conflict) prefs(context).edit().putBoolean("sync-paused",true).commit();
+            status(error instanceof Conflict ? message(error)
+                : "Shared folder unavailable. Using ReTuned saves. " + message(error));
+        }
+    }
+
     public static void launch(android.app.Activity activity) {
         WORK.execute(() -> {
-            String failure = null;
-            try { prepare(activity); }
-            catch (Exception error) { failure = "Save operation failed: " + message(error); }
-            final String problem = failure;
+            prepareForLaunch(activity);
             activity.runOnUiThread(() -> {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
-                if (problem == null)
-                    activity.startActivity(new Intent().setClassName(activity.getPackageName(),
-                        "org.triaevum.android.RetunedGameActivity"));
-                else {
-                    status(problem);
-                    activity.startActivity(new Intent(activity, SaveFilesActivity.class)
-                        .putExtra("launch-error", problem));
-                }
+                activity.startActivity(new Intent().setClassName(activity.getPackageName(),
+                    "org.triaevum.android.RetunedGameActivity"));
                 activity.finish();
             });
         });

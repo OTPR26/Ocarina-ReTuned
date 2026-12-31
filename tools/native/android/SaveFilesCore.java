@@ -55,6 +55,26 @@ public final class SaveFilesCore {
             try(InputStream in=Files.newInputStream(p)){add(files,name,read(in,size(name)));}}
         return files;
     }
+    /** Store both sides before the player explicitly replaces matching saves. */
+    public static void backupConflict(File directory, Map<String,byte[]> app,
+                                      Map<String,byte[]> folder) throws IOException {
+        Files.createDirectories(directory.toPath());
+        for (Map<String,byte[]> files : Arrays.asList(app,folder)) {
+            if (files.isEmpty()) continue;
+            String id=digest(files);
+            File archive=new File(directory,id+".zip");
+            if (!archive.exists()) {
+                Path temp=Files.createTempFile(directory.toPath(),"save-", ".tmp");
+                try {
+                    try(OutputStream stream=Files.newOutputStream(temp)){writeZip(files,stream);}
+                    Files.move(temp,archive.toPath(),StandardCopyOption.ATOMIC_MOVE);
+                } finally { Files.deleteIfExists(temp); }
+            }
+            try(InputStream in=Files.newInputStream(archive.toPath())){
+                if(!id.equals(digest(readZip(in))))throw new IOException("Could not verify save backup");
+            }
+        }
+    }
     public static boolean mayPublish(String baseline,Map<String,byte[]> remote,Map<String,byte[]> outgoing) {
         return digest(remote).equals(baseline)||digest(remote).equals(digest(outgoing));
     }

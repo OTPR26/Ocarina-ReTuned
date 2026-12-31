@@ -75,6 +75,29 @@ public class RomSetupActivity extends Activity {
         return false;
     }
 
+    private String lowMemoryAdvisory() {
+        try {
+            android.app.ActivityManager manager = getSystemService(android.app.ActivityManager.class);
+            if (manager == null) return null;
+            android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+            manager.getMemoryInfo(info);
+            long mib = 1024L * 1024L;
+            if (info.totalMem > 0 && info.totalMem < 4608L * mib) {
+                double gib = info.totalMem / (1024.0 * 1024.0 * 1024.0);
+                return String.format(java.util.Locale.US,
+                    "Low memory advisory: this device reports %.1f GB of RAM. On-device setup may be stopped by Android during translation on 4 GB devices. Close other apps before continuing.",
+                    gib);
+            }
+            if (info.availMem > 0 && info.availMem < 1228L * mib) {
+                double gib = info.availMem / (1024.0 * 1024.0 * 1024.0);
+                return String.format(java.util.Locale.US,
+                    "Low memory advisory: only %.1f GB of RAM is currently available. Close background apps before starting setup so Android does not stop preparation.",
+                    gib);
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private TextView text(String value, int size, boolean heading) {
         TextView view = new TextView(this); view.setText(value); view.setTextColor(Color.rgb(239, 243, 250));
@@ -211,6 +234,18 @@ public class RomSetupActivity extends Activity {
         if (checkError != null) message.setText(checkError);
         if (driverError != null) message.setText(driverError);
         driverStatus = message;
+        String memoryAdvisory = lowMemoryAdvisory();
+        if (memoryAdvisory != null) {
+            TextView warning = text(memoryAdvisory, 15, false);
+            warning.setTextColor(Color.rgb(255, 214, 130));
+            GradientDrawable badge = new GradientDrawable();
+            badge.setCornerRadius(dp(10));
+            badge.setColor(Color.argb(55, 230, 158, 46));
+            badge.setStroke(dp(1), Color.argb(150, 255, 198, 92));
+            warning.setBackground(badge);
+            warning.setPadding(dp(14), dp(10), dp(14), dp(10));
+            add(panel, warning, 12);
+        }
         spinner = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); spinner.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(111, 168, 255))); spinner.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(28, 44, 66))); spinner.setMax(PreparationProgress.MAX); spinner.setIndeterminate(false); spinner.setMinimumHeight(dp(12)); spinner.setVisibility(View.GONE); add(panel, spinner, 14);
         progressDetails = text("", 17, false); progressDetails.setVisibility(View.GONE); add(panel, progressDetails, 8);
         update = button("Update prepared game");

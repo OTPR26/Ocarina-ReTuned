@@ -36,11 +36,10 @@ inline int CheatAmmoCapacity(unsigned index,uint8_t item,uint32_t upgrades) {
  unsigned level=index==5?0:((upgrades>>a.Shift)&7);
  return level<4?a.Capacity[level]:0;
 }
-template<class Memory> void UpdateCheats(Memory& m,uint32_t save,bool eligible) {
+template<class Memory> void UpdateCheats(Memory& m,uint32_t save,bool saveReadable,bool liveActionEligible) {
  std::lock_guard lock(Cheats.Mutex);
- auto edit=Cheats.Edit; Cheats.Edit={}; Cheats.Snapshot={};
- auto reject=[&](){if(edit.Pending)Cheats.Message="Could not apply changes here. Try again during normal gameplay.";};
- if(!eligible){reject();return;}
+ auto reject=[&](bool pending){if(pending)Cheats.Message="Could not apply changes here. Try again during normal gameplay.";};
+ if(!saveReadable){auto edit=Cheats.Edit; Cheats.Edit={}; Cheats.Snapshot={}; reject(edit.Pending); return;}
  uint16_t health=0,maximum=0,money=0; uint32_t upgrades=0,mode=1,file=0,entrance=0;
  uint8_t level=0,magic=0,acquired=0; uint16_t rupeeChange=0;
  if(!m.Read16(save+0x44,&health)||!m.Read16(save+0x42,&maximum)||
@@ -49,14 +48,20 @@ template<class Memory> void UpdateCheats(Memory& m,uint32_t save,bool eligible) 
     !m.Read32(save,&entrance)||!m.Read8(save+0x46,&level)||
     !m.Read8(save+0x47,&magic)||!m.Read8(save+0x4e,&acquired)||
     !m.Read16(save+0x155c,&rupeeChange)||mode!=0||file>2||
-    !health||maximum<0x30||maximum>0x140||health>maximum){reject();return;}
+    !health||maximum<0x30||maximum>0x140||health>maximum){
+  auto edit=Cheats.Edit; Cheats.Edit={}; Cheats.Snapshot={}; reject(edit.Pending); return;
+ }
  CheatSnapshot state; state.Ready=true;state.Save=save;state.File=file;state.Entrance=entrance;
  state.Rupees=money; constexpr int wallets[]{99,200,500,500};state.Wallet=wallets[(upgrades>>12)&3];
  for(unsigned i=0;i<CheatAmmunition.size();++i){
   uint8_t item=0xff,ammo=0;const auto slot=CheatAmmunition[i].Slot;
-  if(!m.Read8(save+0x8c+slot,&item)||!m.Read8(save+0xa6+slot,&ammo)){reject();return;}
+  if(!m.Read8(save+0x8c+slot,&item)||!m.Read8(save+0xa6+slot,&ammo)){
+   auto edit=Cheats.Edit; Cheats.Edit={}; Cheats.Snapshot={}; reject(edit.Pending); return;
+  }
   state.Ammo[i]=ammo;state.Capacity[i]=CheatAmmoCapacity(i,item,upgrades);
  }
+ if(!liveActionEligible){Cheats.Snapshot=state; return;}
+ auto edit=Cheats.Edit; Cheats.Edit={};
  bool apply=edit.Pending&&edit.Origin.Save==save&&edit.Origin.File==file&&edit.Origin.Entrance==entrance;
  bool ok=true;
  const auto options=Cheats.Options;
@@ -73,5 +78,8 @@ template<class Memory> void UpdateCheats(Memory& m,uint32_t save,bool eligible) 
  }
  Cheats.Snapshot=state;
  if(edit.Pending)Cheats.Message=apply?(ok?"Changes applied. Save in game to keep them.":"Some changes could not be applied. Refresh amounts and try again."):"The game changed scenes or saves. Refresh amounts and try again.";
+}
+template<class Memory> void UpdateCheats(Memory& m,uint32_t save,bool eligible) {
+ UpdateCheats(m,save,eligible,eligible);
 }
 }

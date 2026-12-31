@@ -20,6 +20,20 @@ public final class SaveFilesCoreCheck {
         rejects(()->SaveFilesCore.readZip(new ByteArrayInputStream(zip("state.bin",new byte[5340]))));
         rejects(()->SaveFilesCore.add(first,"save00.bin",data("save00.bin",1)));
         rejects(()->SaveFilesCore.add(new TreeMap<>(),"system.dat",new byte[35]));
+        File conflicts=Files.createTempDirectory("retuned-save-conflicts-").toFile();
+        SaveFilesCore.backupConflict(conflicts,first,second);
+        SaveFilesCore.backupConflict(conflicts,second,first);
+        require(conflicts.list().length==2);
+        for(Map<String,byte[]> original:Arrays.asList(first,second)){
+            File file=new File(conflicts,SaveFilesCore.digest(original)+".zip");
+            try(InputStream in=Files.newInputStream(file.toPath())){
+                require(SaveFilesCore.digest(SaveFilesCore.readZip(in)).equals(SaveFilesCore.digest(original)));
+            }
+        }
+        Files.write(new File(conflicts,SaveFilesCore.digest(first)+".zip").toPath(),new byte[]{1});
+        rejects(()->SaveFilesCore.backupConflict(conflicts,first,second));
+        for(File file:conflicts.listFiles())Files.delete(file.toPath());
+        Files.delete(conflicts.toPath());
         Path parent=Files.createTempDirectory("retuned-save-tests-");File root=parent.resolve("saves").toFile();
         SaveFilesCore.install(root,first);Files.write(new File(root,"save02.bin").toPath(),data("save02.bin",7));Files.write(new File(root,"keep.txt").toPath(),new byte[]{42});
         File backup=SaveFilesCore.install(root,second);require(backup!=null&&backup.isDirectory());require(Arrays.equals(Files.readAllBytes(new File(backup,"save00.bin").toPath()),data("save00.bin",1)));

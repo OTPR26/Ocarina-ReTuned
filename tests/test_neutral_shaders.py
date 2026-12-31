@@ -41,3 +41,51 @@ class NeutralShaderTests(unittest.TestCase):
             self.assertIn('!Oot3dNativeGame::NativePicaVertexProgramFamily().empty()', startup.read_text())
             port.apply(root)
             self.assertEqual(shader.read_text(), first)
+
+    def test_hybrid_uber_fallback_uses_runtime_vertex_spirv_and_works_without_gpl(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            header = root / 'runtime/three_ds_recomp/include/fast/backends/gfx_vulkan.h'
+            pica = root / 'runtime/three_ds_recomp/src/fast/backends/gfx_vulkan_pica.cpp'
+            shaders = root / 'runtime/three_ds_recomp/src/fast/backends/gfx_vulkan_shaders.cpp'
+            lifecycle = root / 'runtime/three_ds_recomp/src/fast/backends/gfx_vulkan_lifecycle.cpp'
+            for file in (header, pica, shaders, lifecycle):
+                file.parent.mkdir(parents=True, exist_ok=True)
+            header.write_text(
+                '    std::map<std::tuple<uint64_t, uint64_t, uint64_t, uint8_t>, UberSupersetArtifact>\n'
+                '        mUberSupersetArtifacts;\n'
+            )
+            pica.write_text('    destroyShaderCache(mUberNativePicaShaders);\n')
+            shaders.write_text(
+                '        const auto vertex = Renderer3ds::FindPicaVertexArtifact(draw.VertexArtifacts, variant.VertexShaderSource);\n'
+                '        if (fragmentInstrumented && !superset) unavailable = NativePicaUberUnavailable::EffectNotCovered;\n'
+                '        else if (vertex.Spirv.empty()) unavailable = NativePicaUberUnavailable::VertexNotBuiltIn;\n'
+                '        if (unavailable == NativePicaUberUnavailable::Count) {\n'
+                '            shader.NriVertexSpirv.assign(vertex.Spirv.begin(), vertex.Spirv.end());\n'
+                '        }\n'
+            )
+            lifecycle.write_text(
+                '    if ((mNativePicaPreparationMode == NativePicaPreparationMode::Hybrid ||\n'
+                '         mNativePicaPreparationMode == NativePicaPreparationMode::Uber) &&\n'
+                '        (!mGraphicsPipelineLibrariesEnabled || !mNriPicaPipelineBridge.OwnedDrawsEnabled())) {\n'
+                '        // No prepared parts to link: specialized programs complete instead.\n'
+                '        mNativePicaPreparationMode = NativePicaPreparationMode::Complete;\n'
+                '    }\n'
+            )
+
+            port.apply_neutral_hybrid_uber_shaders(root)
+            first_shaders = shaders.read_text()
+            first_lifecycle = lifecycle.read_text()
+
+            self.assertIn('mUberVertexSpirvCache', header.read_text())
+            self.assertIn('mUberVertexSpirvCache.clear();', pica.read_text())
+            self.assertIn('ResolveNativePicaShaderSpirv(', first_shaders)
+            self.assertIn('else if (vertexSpirv.empty())', first_shaders)
+            self.assertIn('vertexSpirv.begin(), vertexSpirv.end()', first_shaders)
+            self.assertNotIn('!mGraphicsPipelineLibrariesEnabled || ', first_lifecycle)
+            self.assertIn('!mNriPicaPipelineBridge.OwnedDrawsEnabled()', first_lifecycle)
+
+            # Idempotent on second application.
+            port.apply_neutral_hybrid_uber_shaders(root)
+            self.assertEqual(shaders.read_text(), first_shaders)
+            self.assertEqual(lifecycle.read_text(), first_lifecycle)

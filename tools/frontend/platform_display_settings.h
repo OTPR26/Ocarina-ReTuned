@@ -1,6 +1,7 @@
 #pragma once
 #include <imgui.h>
 #include "lower_equipment_state.h"
+#include "retuned_blue_style.h"
 #if defined(__ANDROID__) && __has_include("android_display_state.h")
 #include "android_display_state.h"
 #define RETUNED_ANDROID_DISPLAY_SETTINGS 1
@@ -20,8 +21,12 @@ void DrawPlatformDisplaySettings(const Config& config, Toggle toggle) {
     if (!DuoProbeRequested() || !DuoDisplay.Available()) return;
     int mode = DuoDisplay.Preference() == ScreenPreference::Dual ? 1 : 0;
 #endif
-    ImGui::SeparatorText("Display");
-    if (ImGui::Combo("Screen mode", &mode, "Single\0Dual\0")) {
+    SectionHeading("Screen mode", true);
+    int nextMode = mode;
+    if (ChoiceBar("##ScreenMode_Single", "Single", mode == 0)) nextMode = 0;
+    if (ChoiceBar("##ScreenMode_Dual", "Dual", mode == 1)) nextMode = 1;
+    if (nextMode != mode) {
+        mode = nextMode;
 #ifdef RETUNED_ANDROID_DISPLAY_SETTINGS
         AndroidDualSelected = mode == 1;
         AndroidLowerTouch = 0;
@@ -32,6 +37,7 @@ void DrawPlatformDisplaySettings(const Config& config, Toggle toggle) {
         config->Save();
     }
     if (mode == 1) {
+        SectionHeading("LOWER DISPLAY");
         bool panel = LowerEquipmentPanelEnabled.load();
         if (toggle("Bottom equipment panel", &panel)) {
             LowerEquipmentPanelEnabled = panel;
@@ -41,14 +47,18 @@ void DrawPlatformDisplaySettings(const Config& config, Toggle toggle) {
             config->SetBool("Interface.DualEquipmentPanel", panel);
             config->Save();
         }
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::TextWrapped(
 #ifdef RETUNED_ANDROID_DISPLAY_SETTINGS
-            "Uses spare space below the 4:3 game picture. Best on taller secondary displays, like the AYN Thor."
+            "Uses spare space below the 4:3 game picture when extra room is available on taller secondary displays."
 #else
             "Uses spare space below the 4:3 game picture when extra room is available on the lower screen."
 #endif
         );
+        ImGui::PopStyleColor();
     }
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 #ifdef RETUNED_ANDROID_DISPLAY_SETTINGS
     if (mode == 1 && !AndroidLowerAvailable.load())
         ImGui::TextWrapped("Dual screen uses a connected second display. Using Single until it is available.");
@@ -58,6 +68,7 @@ void DrawPlatformDisplaySettings(const Config& config, Toggle toggle) {
     if ((DuoDisplay.Preference() == ScreenPreference::Dual) != ProbeGuestDualActive.load())
         ImGui::TextWrapped("Screen mode changes after closing game menus and returning to gameplay.");
 #endif
+    ImGui::PopStyleColor();
 #endif
 }
 }

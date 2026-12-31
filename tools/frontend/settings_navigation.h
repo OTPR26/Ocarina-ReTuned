@@ -12,6 +12,7 @@ struct SettingsNavigation {
     ImGuiID SelectedCategory=0;
     Pane LastPane=Pane::Categories;
     bool Enabled=false,FocusCategories=false,FocusPage=false,Close=false;
+    bool HorizontalCategories=false;
     bool HadPopup=false,HadEditor=false,PendingLeftCheck=false;
     ImGuiID LeftOriginId=0;
     int LastFrame=-2;
@@ -43,14 +44,17 @@ struct SettingsNavigation {
             if(LastPane==Pane::Page)FocusCategories=true;
             else Close=true;
             ImGui::NavMoveRequestCancel();
-        } else if(LastPane==Pane::Page &&
+        } else if(!HorizontalCategories && LastPane==Pane::Page &&
             (ImGui::IsKeyPressed(ImGuiKey_LeftArrow,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft,false))) {
             // Let ImGui move horizontally to a leftward control on the same row first;
             // only return to Categories on the next frame if focus could not move left.
             PendingLeftCheck=true;
             LeftOriginId=context.NavId;
-        } else if(LastPane==Pane::Categories &&
+        } else if(!HorizontalCategories && LastPane==Pane::Categories &&
             (ImGui::IsKeyPressed(ImGuiKey_RightArrow,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight,false))) {
+            FocusPage=true;ImGui::NavMoveRequestCancel();
+        } else if(HorizontalCategories && LastPane==Pane::Categories &&
+            (ImGui::IsKeyPressed(ImGuiKey_DownArrow,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown,false))) {
             FocusPage=true;ImGui::NavMoveRequestCancel();
         }
     }

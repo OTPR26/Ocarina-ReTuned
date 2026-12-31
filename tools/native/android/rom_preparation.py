@@ -35,6 +35,26 @@ def write_json_atomic(path, value):
 
 MIB = 1024 * 1024
 COMPILER_MEMORY = 1024 * MIB
+LOW_TOTAL_MEMORY = 4608 * MIB      # 4.5 GiB total RAM threshold (catches 4 GB devices)
+LOW_AVAILABLE_MEMORY = 1228 * MIB  # 1.2 GiB available RAM threshold
+
+
+def low_memory_advisory(total, available):
+    """Return a user-facing advisory when RAM is below safe Android setup headroom, else None."""
+    if total and total < LOW_TOTAL_MEMORY:
+        gib = total / (1024.0 ** 3)
+        return (
+            f'Low memory advisory: this device reports {gib:.1f} GiB total RAM. '
+            'On-device preparation may be stopped by Android during translation on 4 GB devices. '
+            'Close other apps before continuing.'
+        )
+    if available and available < LOW_AVAILABLE_MEMORY:
+        gib = available / (1024.0 ** 3)
+        return (
+            f'Low memory advisory: only {gib:.1f} GiB of RAM is currently available. '
+            'Close background apps before starting setup so Android does not stop preparation.'
+        )
+    return None
 
 
 def memory_snapshot():
@@ -186,6 +206,9 @@ class AndroidRomSetup(RomSetup):
         for name, expected in self.specification['files'].items():
             if digest(self.asset(name)) != expected:
                 raise SetupError('An Android preparation tool failed its integrity check.')
+        advisory = low_memory_advisory(*memory_snapshot())
+        if advisory:
+            print(advisory, file=self.log, flush=True)
 
     def run(self, command, cwd=None):
         # The same translator runs inside embedded Python on Android. Executing

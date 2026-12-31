@@ -76,17 +76,34 @@ public:
     }
 };
 
-inline void SampleMobileDeviceMotion(ThreeDsRecomp::Input::MotionObservation& motion,bool enabled,SDL_GameController* controller=nullptr) {
+enum class MobileMotionMode : int {
+    Automatic = 0,
+    ControllerOnly = 1,
+    DeviceOnly = 2,
+};
+
+// Returns active motion sensor kind: 0 = None, 1 = Controller, 2 = Built-in device.
+inline int SampleMobileDeviceMotion(ThreeDsRecomp::Input::MotionObservation& motion,
+                                    bool enabled, SDL_GameController* controller=nullptr,
+                                    int mode=0) {
+    const bool allowController = (mode != int(MobileMotionMode::DeviceOnly));
+    const bool allowDevice = (mode != int(MobileMotionMode::ControllerOnly));
+    if (!allowController) motion = {};
 #if defined(__ANDROID__)
-    SampleAndroidControllerMotion(motion,controller,enabled);
+    SampleAndroidControllerMotion(motion, controller, enabled && allowController);
 #else
     (void)controller;
 #endif
+    const bool controllerHadGyro = allowController && motion.GyroscopeValid;
+    const bool controllerHadAny = allowController && (motion.GyroscopeValid || motion.AccelerometerValid);
 #if defined(__ANDROID__) || defined(__IPHONEOS__)
     static MobileDeviceMotion device;
-    device.Sample(motion,enabled);
+    device.Sample(motion, enabled && allowDevice);
+    if (enabled && allowDevice && !controllerHadGyro && motion.GyroscopeValid) return 2;
+    if (enabled && allowDevice && !controllerHadAny && (motion.GyroscopeValid || motion.AccelerometerValid)) return 2;
 #else
-    (void)motion;(void)enabled;
+    (void)enabled;
 #endif
+    return controllerHadAny ? 1 : 0;
 }
 }

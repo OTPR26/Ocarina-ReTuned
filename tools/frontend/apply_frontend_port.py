@@ -73,7 +73,10 @@ def apply(engine):
     text=text[:start]+(source/'gui_draw.cpp.inc').read_text()+text[end:];gui.write_text(text)
     edit(gui,'sdlEvent.key.keysym.scancode == SDL_SCANCODE_F1 &&','(sdlEvent.key.keysym.scancode == SDL_SCANCODE_F1 || sdlEvent.key.keysym.scancode == SDL_SCANCODE_AC_BACK ||\n                         (sdlEvent.key.keysym.scancode == SDL_SCANCODE_COMMA && (sdlEvent.key.keysym.mod & (KMOD_GUI|KMOD_CTRL)))) &&')
     setup=runtime/'oot3d_native_a32_window_setup.cpp'
-    edit(setup,'#include "oot3d_native_a32_window_session.h"','#include "oot3d_native_a32_window_session.h"\n#include "retuned_reframed_settings.h"')
+    edit(setup,'#include "oot3d_native_a32_window_session.h"','#include "oot3d_native_a32_window_session.h"\n#include "retuned_reframed_settings.h"\n#include "fast/oot3d/retuned_game_icons.h"')
+    if 'RetunedFrontend::ConfigureGameIcons(' not in setup.read_text():
+        edit(setup,'  hostConfig.RomFsImageSize = manifest->RomFsImageSize;',
+             '  hostConfig.RomFsImageSize = manifest->RomFsImageSize;\n  RetunedFrontend::ConfigureGameIcons(manifest->RomFsImagePath, manifest->RomFsImageOffset, manifest->RomFsImageSize);')
     edit(setup, '  if (!launch.TopScreenTextureOverridePackPath.empty()) {\n    const auto fontPath = launch.TopScreenTextureOverridePackPath.parent_path() / "font_coverage.zip";',
          '  {\n    const auto fontPath = launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed\n        ? launch.A32ProcessManifestPath.parent_path() / "font_coverage.zip"\n        : launch.TopScreenTextureOverridePackPath.parent_path() / "font_coverage.zip";')
     if 'hostConfig.OpenFrontendSettings =' not in setup.read_text():
@@ -85,18 +88,18 @@ def apply(engine):
     assert marker in text
     setup.write_text(text.replace(marker,registration+marker,1))
     if 'RetunedFrontend::Current().Initialize(launch.A32ProcessManifestPath);' not in setup.read_text():
-        edit(setup,'  context = Ship::Context::GetRawInstance();','  context = Ship::Context::GetRawInstance();\n  if (launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed) RetunedFrontend::Current().Initialize(launch.A32ProcessManifestPath);')
+        edit(setup,'  context = Ship::Context::GetRawInstance();','  context = Ship::Context::GetRawInstance();\n  if (launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed) {\n    RetunedFrontend::SetSaveEditorBackupDirectory(saveDataDirectory);\n    RetunedFrontend::Current().Initialize(launch.A32ProcessManifestPath);\n  }')
     frame=runtime/'oot3d_native_a32_window_frame.cpp'
     edit(frame,'#include "oot3d_native_a32_window_session.h"','#include "oot3d_native_a32_window_session.h"\n#include "retuned_reframed_settings.h"')
     edit(frame,'  const auto hidUpdate = hostServices.AdvanceHidToCurrentTick(',
-         '  if (launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed) RetunedFrontend::Current().Apply(process);\n  const auto hidUpdate = hostServices.AdvanceHidToCurrentTick(')
+         '  if (launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed) RetunedFrontend::Current().Apply(process, inputFrame.Hid.Buttons);\n  const auto hidUpdate = hostServices.AdvanceHidToCurrentTick(')
     edit(runtime/'oot3d_native_a32_ctr_host.h','struct NativeA32CtrHostConfig {','struct NativeA32CtrHostConfig {\n    std::function<void()> OpenFrontendSettings;')
     edit(runtime/'oot3d_native_a32_ctr_host.cpp','    case 0x08: {','    case 0x7E: {\n        event.Name = "OpenFrontendSettings";\n        if (!mConfig.OpenFrontendSettings) return {NativeA32HostAction::Fault};\n        mConfig.OpenFrontendSettings();state.r[0]=kResultSuccess;event.Handled=true;\n        mSvcEvents.push_back(std::move(event));return {NativeA32HostAction::Resume};\n    }\n    case 0x08: {')
     edit(runtime/'oot3d_native_controls_settings_panel.cpp', '"ZL", "ZR", "Select", "Start",', '"ZL", "ZR", "Inventory / pause", "Settings",')
     controls_panel=runtime/'oot3d_native_controls_settings_panel.cpp'
     panel=controls_panel.read_text()
     body=panel.index('  void Draw() override {')
-    marker='    ImGui::TextDisabled("Select a binding' if '    ImGui::TextDisabled("Select a binding' in panel else '    DrawProfile();'
+    marker = next(m for m in ('    switch (RetunedFrontend::ActiveControlsSection)', '    ImGui::TextDisabled("Select a binding', '    DrawProfile();') if m in panel)
     start=panel.index(marker,body)
     end=panel.index('    DrawBindingCapture();',start)
     panel=panel[:start]+(source/'controls_sections.cpp.inc').read_text()+panel[end:]
@@ -154,7 +157,8 @@ def apply(engine):
          '  if(launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed)RetunedFrontend::LoadTextureAliases(launch.A32ProcessManifestPath);\n  hostConfig.WritableHidSharedMemory = launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed;')
     (include/'retuned_tab_hints.h').write_text((source/'tab_hints.h').read_text())
     (include/'retuned_settings_button.h').write_text((source/'settings_button.h').read_text())
-    edit(frame,'#include "retuned_reframed_settings.h"','#include "retuned_reframed_settings.h"\n#include "fast/oot3d/retuned_settings_button.h"')
+    (include/'retuned_reframed_touch.h').write_text((source/'reframed_touch.h').read_text())
+    edit(frame,'#include "retuned_reframed_settings.h"','#include "retuned_reframed_settings.h"\n#include "fast/oot3d/retuned_settings_button.h"\n#include "fast/oot3d/retuned_reframed_touch.h"')
     edit(gui,'#include "fast/oot3d/retuned_blue_style.h"','#include "fast/oot3d/retuned_blue_style.h"\n#include "fast/oot3d/retuned_tab_hints.h"')
     if 'RetunedFrontend::DrawTabHints();' not in gui.read_text():
         edit(gui,'void Fast3dGui::DrawMenu() {\n    Ship::Gui::DrawMenu();',
@@ -166,10 +170,62 @@ def apply(engine):
     edit(setup,'  hostConfig.OpenFrontendSettings = [] { Fast::Oot3d::RequestUnifiedSettings(); };','  hostConfig.OpenFrontendSettings = [] { Fast::Oot3d::RequestUnifiedSettings(); };\n  hostConfig.PublishPauseTabHints = [] { RetunedFrontend::PublishTabHints(); };')
     edit(host,'    case 0x7E: {','    case 0x7D: {\n        if(mConfig.PublishPauseTabHints)mConfig.PublishPauseTabHints();state.r[0]=kResultSuccess;\n        event.Name="ShowPauseTabHints";event.Handled=true;mSvcEvents.push_back(std::move(event));\n        return {NativeA32HostAction::Resume};\n    }\n    case 0x7E: {')
     edit(runtime/'oot3d_native_a32_window_session.h','  bool quickSaveKeyWasDown', '  bool reframedSettingsHeld=false;\n  bool quickSaveKeyWasDown')
+    edit(frame,'  auto physicalInputFrame =',
+         '  {\n'
+         '    uint32_t fileSelectState = 0U;\n'
+         '    process.Memory().Read32(0x00504FB0U, &fileSelectState);\n'
+         '    RetunedFrontend::UpdateSingleScreenTouchState(\n'
+         '        launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed,\n'
+         '        uiLifecycleBridge.NativePresentationActive(oot3d::ui::UiSubsystem::NameEntry),\n'
+         '        uiLifecycleBridge.NativePresentationActive(oot3d::ui::UiSubsystem::FileSelect),\n'
+         '        uiLifecycleBridge.NativeVersionChoiceBackdropGuestAddress().has_value(),\n'
+         '        fileSelectState);\n'
+         '  }\n'
+         '  auto physicalInputFrame =')
     edit(frame,'  if (physicalInputFrame.Exit || devLabQuit) {',
          '  if(launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::Reframed) {\n    const auto settingsButton=Oot3dNativeGame::NativeA32HidButtonMask(Oot3dNativeGame::NativeA32HidButton::Start);\n    if(RetunedFrontend::RouteSettingsButton(physicalInputFrame.Hid.Buttons,settingsButton,reframedSettingsHeld,\n        controlConfigRuntime->BindingCaptureStatus().Phase != ThreeDsRecomp::Input::BindingCapturePhase::Idle &&\n        controlConfigRuntime->BindingCaptureStatus().Phase != ThreeDsRecomp::Input::BindingCapturePhase::Cancelled))Fast::Oot3d::RequestUnifiedSettingsToggle();\n  }\n  if (physicalInputFrame.Exit || devLabQuit) {')
     edit(controls_panel,'"Inventory / pause", "Save menu",','"Inventory / pause", "Settings",')
     window_input=runtime/'oot3d_native_a32_window_input.cpp'
+    if '#include "fast/oot3d/retuned_reframed_touch.h"' not in window_input.read_text():
+        edit(window_input,'#include "oot3d_native_a32_window_shared.h"',
+             '#include "oot3d_native_a32_window_shared.h"\n#include "fast/oot3d/retuned_reframed_touch.h"')
+    edit(window_input,'  const bool mouseCaptured = hostGuiVisible;',
+         '  const bool mouseCaptured = hostGuiVisible || nativeFrontendTouchEnabled;')
+    edit(window_input,
+         '    const auto touch = Oot3dNativeGame::MapHostPointerToNativeA32Touch(\n'
+         '        pointer.x, pointer.y, window.GetWidth(), window.GetHeight(),\n'
+         '        window.GetMouseState(Ship::LUS_MOUSE_BTN_LEFT),\n'
+         '        topScreenUiProfile\n'
+         '            ? Oot3dNativeGame::NativeA32TouchPresentation::TopScreen400x240\n'
+         '            : Oot3dNativeGame::NativeA32TouchPresentation::\n'
+         '                  NativeLowerScreen320x240);\n'
+         '    frame.Hid.TouchX = touch.X;\n'
+         '    frame.Hid.TouchY = touch.Y;\n'
+         '    frame.Hid.TouchPressed = touch.Pressed;',
+         '    if (RetunedFrontend::SingleScreenTouchActive.load(std::memory_order_relaxed) &&\n'
+         '        !topScreenUiProfile) {\n'
+         '      const auto mapped = RetunedFrontend::MapSingleScreenPointerTouch(\n'
+         '          static_cast<float>(pointer.x), static_cast<float>(pointer.y),\n'
+         '          window.GetWidth(), window.GetHeight(),\n'
+         '          window.GetMouseState(Ship::LUS_MOUSE_BTN_LEFT),\n'
+         '          static_cast<RetunedFrontend::SingleScreenTouchMode>(\n'
+         '              RetunedFrontend::SingleScreenTouchModeState.load(std::memory_order_relaxed)),\n'
+         '          RetunedFrontend::SingleScreenFileSelectReplayBack.load(std::memory_order_relaxed));\n'
+         '      frame.Hid.TouchX = mapped.X;\n'
+         '      frame.Hid.TouchY = mapped.Y;\n'
+         '      frame.Hid.TouchPressed = mapped.Pressed;\n'
+         '    } else {\n'
+         '      const auto touch = Oot3dNativeGame::MapHostPointerToNativeA32Touch(\n'
+         '          pointer.x, pointer.y, window.GetWidth(), window.GetHeight(),\n'
+         '          window.GetMouseState(Ship::LUS_MOUSE_BTN_LEFT),\n'
+         '          topScreenUiProfile\n'
+         '              ? Oot3dNativeGame::NativeA32TouchPresentation::TopScreen400x240\n'
+         '              : Oot3dNativeGame::NativeA32TouchPresentation::\n'
+         '                    NativeLowerScreen320x240);\n'
+         '      frame.Hid.TouchX = touch.X;\n'
+         '      frame.Hid.TouchY = touch.Y;\n'
+         '      frame.Hid.TouchPressed = touch.Pressed;\n'
+         '    }')
     edit(window_input,'  ThreeDsRecomp::Input::SampleSdlController(',
          '  if(hostGuiVisible) {\n    const auto index=static_cast<size_t>(NativeControlAction::Start);\n    host.Actions[index]=ThreeDsRecomp::Input::IsHostBindingHeld(config.Bindings[index],enabledDevices,rawButtonSource);\n  }\n\n  ThreeDsRecomp::Input::SampleSdlController(')
     controls=runtime/'oot3d_native_control_config.cpp'
